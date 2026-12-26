@@ -1,0 +1,3 @@
+@import "./index.wxss";
+.account-name { max-width: 55%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.account-close { justify-content: center; color: var(--lp-danger); font-size: var(--lp-type-body); }

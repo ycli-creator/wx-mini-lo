@@ -1,0 +1,24 @@
+<view class="water-slider {{disabled ? 'is-disabled' : ''}}">
+  <view
+    class="slider-hit"
+    catchtouchstart="onTouchStart"
+    catchtouchmove="onTouchMove"
+    catchtouchend="onTouchEnd"
+    catchtouchcancel="onTouchCancel"
+    aria-role="slider"
+    aria-valuemin="{{min}}"
+    aria-valuemax="{{max}}"
+    aria-valuenow="{{displayValue}}"
+    aria-label="今日饮水 {{displayValue}} 毫升"
+  >
+    <view class="slider-track">
+      <view class="slider-fill {{percent >= 100 ? 'is-full' : ''}}" style="width: {{percent}}%;"></view>
+      <view class="slider-thumb {{dragging ? 'is-dragging' : ''}} {{percent >= 100 ? 'is-full' : ''}}" style="left: {{percent}}%;"></view>
+    </view>
+  </view>
+  <view wx:if="{{showScale}}" class="slider-scale">
+    <text>{{min}}</text>
+    <text>{{midLabel}}</text>
+    <text>{{max}}ml</text>
+  </view>
+</view>

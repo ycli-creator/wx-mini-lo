@@ -1,1 +1,1 @@
-{ "navigationBarTitleText": "写日记" }
+{ "navigationBarTitleText": "写日记", "usingComponents": { "lp-diary-photo": "/components/business/lp-diary-photo/index", "lp-mood-face": "/components/business/lp-mood-face/index" } }

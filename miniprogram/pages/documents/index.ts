@@ -1,6 +1,6 @@
 import { lovePointsService } from '../../services/love-points'
 import { createInitialState } from '../../store/state'
-import { showError, showSuccess } from '../../utils/ui'
+import { showError, showSuccess, hideSharing } from '../../utils/ui'
 
 type DisplayGroup = {
   id: string
@@ -20,6 +20,7 @@ Page({
     groupName: '',
   },
   async onShow() {
+    hideSharing()
     await this.refresh()
   },
   async refresh() {

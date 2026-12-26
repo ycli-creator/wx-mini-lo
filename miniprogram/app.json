@@ -1,12 +1,8 @@
 {
   "pages": [
+    "pages/home/index",
     "pages/start/index",
     "pages/profile/edit",
-    "pages/onboarding/index",
-    "pages/invite/create",
-    "pages/invite/join",
-    "pages/invite/confirm",
-    "pages/home/index",
     "pages/diary/index",
     "pages/diary/edit",
     "pages/diary/draw",
@@ -15,9 +11,6 @@
     "pages/task/index",
     "pages/task/detail",
     "pages/task/submit",
-    "pages/task/review",
-    "pages/community/index",
-    "pages/community/create",
     "pages/points/index",
     "pages/reward/list",
     "pages/reward/detail",
@@ -28,16 +21,9 @@
     "pages/records/index",
     "pages/records/statistics",
     "pages/records/edit",
-    "pages/heat/index",
-    "pages/chat/index",
-    "pages/chat/thread",
-    "pages/share-entry/index",
     "pages/settings/index",
-    "pages/settings/relationship",
-    "pages/legal/index",
-    "pages/friends/index",
-    "pages/unbind/pending",
-    "pages/unbind/confirm"
+    "pages/settings/account",
+    "pages/legal/index"
   ],
   "window": {
     "navigationStyle": "custom",
@@ -51,8 +37,6 @@
     "lp-header": "/components/base/lp-header/index",
     "lp-button": "/components/base/lp-button/index",
     "lp-page-state": "/components/base/lp-page-state/index",
-    "lp-task-card": "/components/business/lp-task-card/index",
-    "lp-cue-button": "/components/business/lp-cue-button/index",
     "lp-icon": "/components/base/lp-icon/index"
   },
   "tabBar": {
@@ -69,10 +53,6 @@
       {
         "pagePath": "pages/task/index",
         "text": "待办"
-      },
-      {
-        "pagePath": "pages/community/index",
-        "text": "日常"
       },
       {
         "pagePath": "pages/profile/index",

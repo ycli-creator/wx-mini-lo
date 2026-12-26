@@ -1,5 +1,5 @@
 import { CLOUD_ENV_ID, DIARY_PRIVATE_MEDIA_ENABLED, isCloudEnabled } from '../config/env'
-import { runAction } from './client'
+import { mediaPrefix } from './client'
 
 export interface DiaryImage { id: string; src: string; width: number; height: number }
 export interface DiaryAudio { id: string; src: string; name: string; duration: number }
@@ -36,38 +36,43 @@ const extension = (path: string, fallback: string) => {
 const persistMedia = async (path: string, kind: 'images' | 'audio' | 'drawings', id: string, ext: string): Promise<string> => {
   if (!path) throw new Error('未找到附件文件，请重新选择')
   if (path.startsWith('cloud://')) return path
-  if (/^https?:\/\//i.test(path) && !/^http:\/\/tmp\//i.test(path) && !path.startsWith(`${wx.env.USER_DATA_PATH}/`)) {
+  if (/^https?:\/\//i.test(path) && !/^https?:\/\/tmp\//i.test(path) && !path.startsWith(`${wx.env.USER_DATA_PATH}/`)) {
     throw new Error('请选择设备中的附件文件')
   }
-  if (isCloudEnabled()) {
+  // Keep photos recoverable on device until the user actually saves the entry.
+  if (isCloudEnabled() && kind !== 'images') {
     if (!DIARY_PRIVATE_MEDIA_ENABLED) throw new Error('私密附件存储尚未配置，附件暂未上传；文字日记仍可保存')
-    await runAction('diary.scope', {}, () => 'local-demo')
+    const prefix = await mediaPrefix()
     const uploaded = await wx.cloud.uploadFile({
-      cloudPath: `diary/private/${kind}/${id}.${ext}`,
+      cloudPath: `diary/private/${kind}/${prefix}${id}.${ext}`,
       filePath: path,
       config: { env: CLOUD_ENV_ID },
     })
     if (!uploaded.fileID || !uploaded.fileID.startsWith('cloud://')) throw new Error('附件上传未完成，请重试')
     return uploaded.fileID
   }
-  if (path.startsWith(`${wx.env.USER_DATA_PATH}/`)) return path
+  if (kind !== 'images' && path.startsWith(`${wx.env.USER_DATA_PATH}/`)) return path
   const destination = `${wx.env.USER_DATA_PATH}/diary-${id}.${ext}`
   await new Promise<void>((resolve, reject) => wx.getFileSystemManager().copyFile({
-    srcPath: path, destPath: destination, success: () => resolve(), fail: reject,
+    srcPath: path, destPath: destination, success: () => resolve(),
+    fail: (error) => reject(new Error(/space|quota|limit|full/i.test(error.errMsg)
+      ? '本机空间不足，请清理空间后重试' : '附件未能保存到本机，请重新选择')),
   }))
   return destination
 }
 
 export const chooseDiaryImages = async (count = 9, original = false, onPersist?: (image: DiaryImage) => void): Promise<DiaryImage[]> => {
+  const limit = Math.max(0, Math.min(9, count))
+  if (!limit) return []
   let selection: WechatMiniprogram.ChooseMediaSuccessCallbackResult
   try {
-    selection = await wx.chooseMedia({ count: Math.max(1, Math.min(9, count)), mediaType: ['image'], sourceType: ['album', 'camera'], sizeType: [original ? 'original' : 'compressed'] })
+    selection = await wx.chooseMedia({ count: limit, mediaType: ['image'], sourceType: ['album', 'camera'], sizeType: [original ? 'original' : 'compressed'] })
   } catch (error) {
     if (isDiaryMediaCancellation(error)) return []
     throw toError(error)
   }
   const images: DiaryImage[] = []
-  for (const file of selection.tempFiles) {
+  for (const file of selection.tempFiles.slice(0, limit)) {
     const info = await wx.getImageInfo({ src: file.tempFilePath })
     const id = createId()
     const src = await persistMedia(file.tempFilePath, 'images', id, extension(file.tempFilePath, 'jpg'))
@@ -76,6 +81,31 @@ export const chooseDiaryImages = async (count = 9, original = false, onPersist?:
     if (onPersist) onPersist(image)
   }
   return images
+}
+
+// Keep the same key when retrying after a missing response. Never send a
+// device path or a signed URL to diary.save.
+export const syncDiaryPhotos = async (images: DiaryImage[], scope: string): Promise<DiaryImage[]> => {
+  const result: DiaryImage[] = []
+  for (const image of images) {
+    if (image.src.startsWith('cloud://')) { result.push(image); continue }
+    const ext = extension(image.src, 'jpg')
+    if (!/^[a-f0-9]{64}$/.test(scope) || !/^media_[a-zA-Z0-9_]+$/.test(image.id)
+      || image.src !== `${wx.env.USER_DATA_PATH}/diary-${image.id}.${ext}`) {
+      throw new Error('无法确认本机照片，请重新选择')
+    }
+    const cloudPath = `diary/private/images/${scope.slice(0, 32)}_${image.id}.${ext}`
+    try {
+      const { fileID } = await wx.cloud.uploadFile({ cloudPath, filePath: image.src, config: { env: CLOUD_ENV_ID } })
+      const [host, ...parts] = fileID.slice('cloud://'.length).split('/')
+      if (!fileID.startsWith('cloud://') || (host !== CLOUD_ENV_ID && !host.startsWith(CLOUD_ENV_ID + '.'))
+        || parts.join('/') !== cloudPath) throw new Error('图片上传结果无效')
+      result.push({ ...image, src: fileID })
+    } catch {
+      throw new Error('照片未能同步，已保留编辑内容，请重试保存')
+    }
+  }
+  return result
 }
 
 const audioDuration = (path: string): Promise<number> => new Promise((resolve) => {
@@ -130,7 +160,7 @@ export const diaryMediaUrl = async (src: string): Promise<string> => {
   if (!src.startsWith('cloud://')) return src
   const result = await wx.cloud.getTempFileURL({ fileList: [src], config: { env: CLOUD_ENV_ID } })
   const file = result.fileList[0]
-  if (!file || file.status !== 0 || !file.tempFileURL) throw new Error('附件暂时无法读取，请重试')
+  if (!file || file.status !== 0 || (file.fileID && file.fileID !== src) || !/^https:\/\//.test(file.tempFileURL)) throw new Error('附件暂时无法读取，请重试')
   return file.tempFileURL
 }
 

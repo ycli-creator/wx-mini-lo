@@ -1,9 +1,10 @@
 import { lovePointsService } from '../../services/love-points'
-import { showError, showSuccess } from '../../utils/ui'
+import { showError, showSuccess, hideSharing } from '../../utils/ui'
 
 let lockRefreshTimer: number | undefined
 
 Page({
+  onShow: hideSharing,
   data: { title: '', body: '', locked: false, documentId: '', groupId: '', isNew: false, loading: true, loadError: false, busy: false },
   startLockRefresh(documentId: string) {
     if (lockRefreshTimer) clearInterval(lockRefreshTimer)

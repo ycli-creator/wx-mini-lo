@@ -1,3 +1,4 @@
+const policy = require('./personal-use.js')
 const crypto = require('node:crypto')
 const cloud = require('wx-server-sdk')
 const { assert } = require('./errors')
@@ -46,20 +47,27 @@ const makeId = (prefix) => `${prefix}_${Date.now()}_${crypto.randomBytes(6).toSt
 const hashCode = (code) => crypto.createHash('sha256').update(String(code)).digest('hex')
 const randomCode = () => String(crypto.randomInt(100000, 1000000))
 const randomIdentityCode = () => `LP-${crypto.randomBytes(4).toString('hex').toUpperCase().match(/.{1,4}/g).join('-')}`
-const defaultPrivacy = () => ({ searchableByCode: false, showPartner: false, showRelationshipDays: false, showHeat: false, showDocumentCount: false, privateMode: false })
+const defaultPrivacy = () => ({ searchableByCode: false, showPartner: false, showRelationshipDays: false, showHeat: false, showDocumentCount: false, privateMode: policy.personalOnly })
 const refundStatusFor = (redemption) => {
   if (redemption?.status === 'refunded') return 'approved'
   if (redemption?.status === 'refund_requested') return 'requested'
   return redemption?.refundStatus === 'rejected' ? 'rejected' : 'none'
 }
 const defaultPreferences = () => ({
-  onboardingCompleted: false,
+  onboardingCompleted: policy.personalOnly,
   usageMode: 'record',
   communityGuideSeen: false,
   taskGuideSeen: false,
   communityPolicyVersion: '',
   communityPolicyAcceptedAt: null,
 })
+
+// The stored binding is retained. Only the caller's personal space is active in this release.
+const userForRelease = (user) => user && policy.personalOnly ? {
+  ...user, coupleId: null, activeSpaceType: 'personal', identityCode: '',
+  privacy: { ...defaultPrivacy(), privateMode: true },
+  preferences: { ...defaultPreferences(), ...user.preferences, onboardingCompleted: true, usageMode: 'record' },
+} : user
 
 const createNotification = async ({ recipientOpenId, coupleId = null, type, title, body, actionPath = '', sourceId = '' }) => {
   const id = makeId('notification')
@@ -79,10 +87,18 @@ const getDoc = async (collection, id) => {
   return result.data[0] || null
 }
 
+const assertActive = (user) => {
+  assert(user?.accountStatus !== 'closing', 'ACCOUNT_CLOSING', '账号正在注销，请继续清理')
+  assert(user?.accountStatus !== 'closed', 'ACCOUNT_CLOSED', '账号已注销')
+}
+
+const diaryScope = (openid, user) => hashCode(`diary-recovery:${openid}${user?.accountEpoch ? ':' + user.accountEpoch : ''}`)
+
 const ensureUser = async (openid) => {
   assert(openid, 'UNAUTHENTICATED', '无法获取微信用户身份')
   const existing = await getDoc(collections.users, openid)
   if (existing) {
+    assertActive(existing)
     const patch = {}
     // Presence does not need a database write on every page read.
     if (!existing.lastSeenAt || now().getTime() - new Date(existing.lastSeenAt).getTime() >= 60000) {
@@ -93,11 +109,26 @@ const ensureUser = async (openid) => {
     if (!existing.privacy) patch.privacy = defaultPrivacy()
     if (!existing.preferences) patch.preferences = defaultPreferences()
     if (!existing.activeSpaceType) patch.activeSpaceType = existing.coupleId ? 'couple' : 'personal'
-    if (Object.keys(patch).length) await db.collection(collections.users).doc(openid).update({ data: patch })
+    if (Object.keys(patch).length) await db.collection(collections.users).where({ _id: openid, accountStatus: command.neq('closed') }).update({ data: patch })
     Object.assign(existing, patch)
-    return existing
+    return userForRelease(existing)
   }
-  const user = {
+  const user = newUser()
+  // Concurrent first requests must never replace an existing profile or cancellation marker.
+  return db.runTransaction(async transaction => {
+    const ref = transaction.collection(collections.users).doc(openid)
+    let current
+    try { current = (await ref.get()).data }
+    catch (error) {
+      if (!String(error.errMsg || error.message || error).includes(`document with _id ${openid} does not exist`)) throw error
+    }
+    assertActive(current)
+    if (!current) await ref.set({ data: user })
+    return userForRelease(current || user)
+  })
+}
+
+const newUser = () => ({
     coupleId: null,
     nickname: '',
     avatarUrl: '',
@@ -114,12 +145,10 @@ const ensureUser = async (openid) => {
     createdAt: now(),
     updatedAt: now(),
     lastSeenAt: now(),
-  }
-  await db.collection(collections.users).doc(openid).set({ data: user })
-  return user
-}
+})
 
 const requireCouple = async (openid, knownUser = null) => {
+  assert(!policy.personalOnly, 'PERSONAL_ONLY', '当前版本仅支持个人使用')
   const user = knownUser || await getDoc(collections.users, openid)
   assert(user?.coupleId, 'NOT_BOUND', '请先完成情侣绑定')
   const couple = await getDoc(collections.couples, user.coupleId)
@@ -132,7 +161,9 @@ const personalSpaceId = (openid, version = 0) => `personal_${hashCode(`${openid}
 const requireSpace = async (openid, requestedSpaceType = '', knownUser = null) => {
   const user = knownUser || await getDoc(collections.users, openid)
   assert(user, 'UNAUTHENTICATED', '无法获取用户空间')
-  const activeSpaceType = requestedSpaceType === 'couple' || requestedSpaceType === 'personal'
+  assertActive(user)
+  assert(!policy.personalOnly || requestedSpaceType !== 'couple', 'PERSONAL_ONLY', '当前版本仅支持个人使用')
+  const activeSpaceType = policy.personalOnly ? 'personal' : requestedSpaceType === 'couple' || requestedSpaceType === 'personal'
     ? requestedSpaceType
     : user.activeSpaceType || (user.coupleId ? 'couple' : 'personal')
   if (activeSpaceType === 'couple') {
@@ -286,7 +317,7 @@ const defaultState = (user = {}) => ({
 })
 
 const projectState = async (openid, options = {}) => {
-  const user = options.user || await getDoc(collections.users, openid)
+  const user = userForRelease(options.user || await getDoc(collections.users, openid))
   if (!user) return defaultState(user)
   const space = await requireSpace(openid, '', user)
   const couple = space.couple
@@ -466,7 +497,7 @@ const projectState = async (openid, options = {}) => {
 
   return {
     profile: publicProfile(user),
-    partnerProfile: { nickname: String(partner?.nickname || '你的另一半'), avatarUrl: String(partner?.avatarUrl || '') },
+    partnerProfile: { nickname: String(partner?.nickname || ''), avatarUrl: String(partner?.avatarUrl || '') },
     profileComplete: publicProfile(user).completed,
     bound: Boolean(user.coupleId),
     activeSpaceType: space.spaceType,
@@ -644,6 +675,9 @@ module.exports = {
   queryOne,
   getDoc,
   ensureUser,
+  assertActive,
+  newUser,
+  diaryScope,
   requireCouple,
   requireSpace,
   personalSpaceId,

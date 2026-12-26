@@ -1,20 +1,20 @@
 import { isCloudEnabled } from '../../config/env'
+import { mediaPrefix } from '../../services/client'
 import { lovePointsService } from '../../services/love-points'
 import { createInitialState } from '../../store/state'
 import type { ProfileGender } from '../../types/index'
-import { showError, showSuccess } from '../../utils/ui'
+import { showError, showSuccess, hideSharing } from '../../utils/ui'
 
 const genderOptions: Array<{ value: ProfileGender; label: string }> = [
   { value: 'female', label: '女' },
   { value: 'male', label: '男' },
   { value: 'other', label: '其他' },
-  { value: 'private', label: '不公开' },
+  { value: 'private', label: '未填写' },
 ]
 
 Page({
   data: {
     state: createInitialState(),
-    onboarding: false,
     nickname: '',
     avatarUrl: '',
     backgroundUrl: '',
@@ -26,10 +26,8 @@ Page({
     loadError: false,
     busy: false,
   },
-  onLoad(query: Record<string, string | undefined>) {
-    this.setData({ onboarding: query.onboarding === '1' })
-  },
   async onShow() {
+    hideSharing()
     if (!this.data.loading) return
     await this.refresh()
   },
@@ -63,24 +61,20 @@ Page({
     if (!avatarUrl || !isCloudEnabled() || avatarUrl.startsWith('cloud://') || avatarUrl.startsWith('https://')) return avatarUrl
     const extension = avatarUrl.match(/\.([a-zA-Z0-9]+)(?:\?|$)/)?.[1] || 'jpg'
     const result = await wx.cloud.uploadFile({
-      cloudPath: `profiles/${Date.now()}-${Math.random().toString(16).slice(2)}.${extension}`,
+      cloudPath: `profiles/${await mediaPrefix()}${Date.now()}-${Math.random().toString(16).slice(2)}.${extension}`,
       filePath: avatarUrl,
     })
     return result.fileID
   },
   async save() {
     if (this.data.busy) return
-    if (!this.data.nickname.trim()) {
-      wx.showToast({ title: '请填写你的用户名', icon: 'none' })
-      return
-    }
     this.setData({ busy: true })
     try {
       const avatarUrl = await this.uploadAvatarIfNeeded()
       let backgroundUrl = this.data.backgroundUrl
       if (backgroundUrl && isCloudEnabled() && !backgroundUrl.startsWith('cloud://') && !backgroundUrl.startsWith('https://')) {
         const extension = backgroundUrl.match(/\.([a-zA-Z0-9]+)(?:\?|$)/)?.[1] || 'jpg'
-        backgroundUrl = (await wx.cloud.uploadFile({ cloudPath: `profiles/backgrounds/${Date.now()}-${Math.random().toString(16).slice(2)}.${extension}`, filePath: backgroundUrl })).fileID
+        backgroundUrl = (await wx.cloud.uploadFile({ cloudPath: `profiles/backgrounds/${await mediaPrefix()}${Date.now()}-${Math.random().toString(16).slice(2)}.${extension}`, filePath: backgroundUrl })).fileID
       }
       await lovePointsService.updateProfile({
         nickname: this.data.nickname,
@@ -91,8 +85,8 @@ Page({
         backgroundUrl,
       })
       showSuccess('个人资料已保存')
-      if (this.data.onboarding) wx.redirectTo({ url: '/pages/onboarding/index' })
-      else wx.navigateBack()
+      if (getCurrentPages().length > 1) wx.navigateBack()
+      else wx.switchTab({ url: '/pages/profile/index' })
     } catch (error) { showError(error) }
     finally { this.setData({ busy: false }) }
   },

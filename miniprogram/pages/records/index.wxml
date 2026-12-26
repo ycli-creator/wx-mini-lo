@@ -1,52 +1,430 @@
 <page-meta root-font-size="system" />
-<view class="screen records-screen">
+<view class="screen records-screen ui-trial">
   <lp-header title="日历" />
-  <lp-page-state wx:if="{{loading || loadError}}" loading="{{loading}}" loading-text="正在同步生活记录" error-text="生活记录暂时没有同步成功，请重新加载。" bind:retry="refresh" />
+  <lp-page-state wx:if="{{loading || loadError}}" loading="{{loading}}" loading-text="正在同步日历记录" error-text="生活记录暂时没有同步成功，请重新加载。" bind:retry="refresh" />
+
   <block wx:else>
-    <view class="health-heading calendar-heading"><text>{{summary}}</text><button class="quiet-button" bindtap="openStatistics">统计</button></view>
+    <view class="calendar-topbar">
+      <text wx:if="{{lens === 'period'}}" class="period-summary-text">{{summary}}</text>
+      <view class="topbar-actions">
+        <button class="ui-control quiet-button" bindtap="openStatistics">统计</button>
+        <button class="ui-control more-pill" bindtap="openMoreSheet">
+          <text>更多</text>
+          <lp-icon name="line-more" size="28rpx" color="#493d38" />
+        </button>
+      </view>
+    </view>
+
+    <scroll-view class="lens-scroll" scroll-x="{{true}}" enhanced="{{true}}" show-scrollbar="{{false}}">
+      <view class="lens-tabs">
+        <button
+          wx:for="{{lenses}}"
+          wx:key="id"
+          class="ui-control lens-pill {{lens === item.id ? 'is-active' : ''}}"
+          data-lens="{{item.id}}"
+          bindtap="switchLens"
+        >
+          <text>{{item.label}}</text>
+        </button>
+      </view>
+    </scroll-view>
+
     <view class="calendar-card">
-      <view class="month-nav"><button class="month-arrow" data-offset="-1" bindtap="shiftMonth" aria-label="上个月"><lp-icon name="line-back" size="44rpx" /></button><text class="month-title">{{monthLabel}}</text><button class="month-arrow" data-offset="1" bindtap="shiftMonth" aria-label="下个月"><lp-icon name="line-right" size="32rpx" /></button></view>
+      <view class="month-nav">
+        <view class="month-stepper">
+          <button class="month-arrow" data-offset="-1" bindtap="shiftMonth" aria-label="上个月"><lp-icon name="line-back" size="34rpx" color="#74645f" /></button>
+          <text class="month-title ui-number">{{monthLabel}}</text>
+          <button class="month-arrow" data-offset="1" bindtap="shiftMonth" aria-label="下个月"><lp-icon name="line-right" size="28rpx" color="#74645f" /></button>
+        </view>
+        <view wx:if="{{lens === 'diet'}}" class="diet-mode-switch">
+          <button class="ui-control mode-mini {{dietMode === 'color' ? 'is-active' : ''}}" data-mode="color" bindtap="switchDietMode">色块</button>
+          <button class="ui-control mode-mini {{dietMode === 'photo' ? 'is-active' : ''}}" data-mode="photo" bindtap="switchDietMode">图片</button>
+        </view>
+        <button wx:elif="{{selectedDate !== today}}" class="ui-control today-jump" bindtap="goToday">今</button>
+      </view>
+
       <view class="weekday-row"><text>日</text><text>一</text><text>二</text><text>三</text><text>四</text><text>五</text><text>六</text></view>
-      <view class="calendar-grid">
-        <view wx:for="{{days}}" wx:key="key" aria-role="button" aria-label="{{item.date}} {{item.isToday ? '今天' : ''}} {{item.phaseLabel}}" aria-selected="{{item.selected}}" class="calendar-day phase-{{item.phase}} {{item.inMonth ? '' : 'outside'}} {{item.isToday ? 'today' : ''}} {{item.selected ? 'selected' : ''}}" data-date="{{item.date}}" bindtap="selectDate">
+
+      <!-- SINGLE MODE GRIDS -->
+      <view wx:if="{{lens === 'period'}}" class="calendar-grid">
+        <view
+          wx:for="{{days}}"
+          wx:key="key"
+          aria-role="button"
+          aria-label="{{item.date}} {{item.isToday ? '今天' : ''}} {{item.phaseLabel}}"
+          aria-selected="{{item.selected}}"
+          class="calendar-day phase-{{item.phase}} {{item.inMonth ? '' : 'outside'}} {{item.isToday ? 'today' : ''}} {{item.selected ? 'selected' : ''}}"
+          data-date="{{item.date}}"
+          bindtap="selectDate"
+        >
           <text class="day-number">{{item.day}}</text>
-          <view class="day-markers"><view wx:if="{{item.phase === 'ovulation'}}" class="day-dot ovulation"></view><view wx:elif="{{item.hasEvent || item.hasHealth || item.moodEmojis.length}}" class="day-dot event"></view></view>
+          <view class="day-markers">
+            <view wx:if="{{item.phase === 'ovulation'}}" class="day-dot ovulation"></view>
+            <view wx:elif="{{item.hasEvent || item.hasHealth || item.moodEmojis.length}}" class="day-dot event"></view>
+          </view>
         </view>
       </view>
-      <view class="calendar-legend"><view><view class="legend-dot actual"></view>月经期</view><view><view class="legend-dot predicted"></view>预测经期</view><view><view class="legend-dot fertile"></view>易孕期</view><view><view class="legend-dot ovulation"></view>排卵日</view></view>
+
+      <view wx:elif="{{lens === 'mood'}}" class="calendar-grid lens-grid">
+        <view
+          wx:for="{{days}}"
+          wx:key="key"
+          class="mood-cell {{item.inMonth ? '' : 'outside'}} {{item.isToday ? 'is-today' : ''}} {{item.selected ? 'is-selected' : ''}}"
+          aria-label="{{item.date}}{{item.moodIdx >= 0 ? '，' + unifiedMoods[item.moodIdx].label : ''}}"
+          data-date="{{item.date}}"
+          bindtap="selectDate"
+        >
+          <view class="mood-orb {{item.moodIdx >= 0 ? 'has-mood' : ''}}" style="{{item.moodIdx >= 0 ? 'background:' + item.moodBg : ''}}">
+            <lp-mood-face wx:if="{{item.moodIdx >= 0}}" mood="{{unifiedMoods[item.moodIdx]}}" size="48rpx" />
+            <text wx:else class="orb-day ui-number">{{item.day}}</text>
+          </view>
+          <text wx:if="{{item.moodIdx >= 0}}" class="cell-sub-day ui-number">{{item.day}}</text>
+        </view>
+      </view>
+
+      <view wx:elif="{{lens === 'water'}}" class="calendar-grid lens-grid">
+        <view
+          wx:for="{{days}}"
+          wx:key="key"
+          class="water-cell-wrap {{item.inMonth ? '' : 'outside'}} {{item.isToday ? 'is-today' : ''}} {{item.selected ? 'is-selected' : ''}}"
+          data-date="{{item.date}}"
+          bindtap="selectDate"
+        >
+          <view class="water-circle-shell">
+            <view class="water-circle {{item.waterFull ? 'is-full' : ''}} {{item.waterMl > 0 ? 'has-water' : ''}}">
+              <view class="water-circle-fill" style="height: {{item.waterPercent}}%;"></view>
+              <text class="water-circle-day ui-number {{item.waterPercent >= 52 ? 'on-fill' : ''}}">{{item.day}}</text>
+            </view>
+            <view wx:if="{{item.waterFull}}" class="water-full-badge">
+              <lp-icon name="line-sparkles" size="18rpx" color="#d98a2b" full-size="{{true}}" />
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <view wx:elif="{{lens === 'diet' && dietMode === 'color'}}" class="calendar-grid lens-grid">
+        <view
+          wx:for="{{days}}"
+          wx:key="key"
+          class="tile-cell diet-tile {{item.inMonth ? '' : 'outside'}} {{item.isToday ? 'is-today' : ''}} {{item.selected ? 'is-selected' : ''}}"
+          data-date="{{item.date}}"
+          bindtap="selectDate"
+        >
+          <text class="tile-day ui-number">{{item.day}}</text>
+          <view wx:if="{{item.dietPhotoCount > 0}}" class="tile-photo-dot"></view>
+          <view class="meal-bars">
+            <view class="meal-bar {{item.mealB ? 'on-b' : ''}}"></view>
+            <view class="meal-bar {{item.mealL ? 'on-l' : ''}}"></view>
+            <view class="meal-bar {{item.mealD ? 'on-d' : ''}}"></view>
+          </view>
+        </view>
+      </view>
+
+      <view wx:elif="{{lens === 'diet' && dietMode === 'photo'}}" class="calendar-grid lens-grid photo-grid">
+        <view
+          wx:for="{{days}}"
+          wx:key="key"
+          class="photo-tile {{item.inMonth ? '' : 'outside'}} {{item.isToday ? 'is-today' : ''}} {{item.selected ? 'is-selected' : ''}} {{item.dietPhotoCount ? 'has-photo' : ''}}"
+          data-date="{{item.date}}"
+          bindtap="selectDate"
+        >
+          <lp-meal-photo wx:if="{{item.dietPhotoCount}}" class="photo-tile-img" src="{{item.dietPhoto}}" />
+          <text class="photo-tile-day ui-number {{item.dietPhotoCount ? 'on-photo' : ''}}">{{item.day}}</text>
+          <text wx:if="{{item.dietPhotoCount > 1}}" class="photo-count-badge ui-number">{{item.dietPhotoCount}}</text>
+          <view wx:if="{{!item.dietPhotoCount && (item.mealB || item.mealL || item.mealD)}}" class="photo-fallback-dots">
+            <view class="fb-dot {{item.mealB ? 'on-b' : ''}}"></view>
+            <view class="fb-dot {{item.mealL ? 'on-l' : ''}}"></view>
+            <view class="fb-dot {{item.mealD ? 'on-d' : ''}}"></view>
+          </view>
+        </view>
+      </view>
+
+      <view wx:elif="{{lens === 'workout'}}" class="calendar-grid lens-grid">
+        <view
+          wx:for="{{days}}"
+          wx:key="key"
+          class="tile-cell workout-tile {{item.inMonth ? '' : 'outside'}} {{item.isToday ? 'is-today' : ''}} {{item.selected ? 'is-selected' : ''}}"
+          style="{{item.workoutType ? 'background:' + item.workoutBg : ''}}"
+          data-date="{{item.date}}"
+          bindtap="selectDate"
+        >
+          <text class="tile-day ui-number">{{item.day}}</text>
+          <lp-icon wx:if="{{item.workoutIcon}}" class="workout-cell-icon" name="{{item.workoutIcon}}" size="38rpx" color="{{item.workoutIconColor}}" full-size="{{true}}" />
+          <view wx:else class="tile-empty-dash"></view>
+        </view>
+      </view>
+
+      <view wx:elif="{{lens === 'diary'}}" class="calendar-grid lens-grid">
+        <view
+          wx:for="{{days}}"
+          wx:key="key"
+          class="tile-cell diary-tile {{item.diaryCount > 0 ? 'has-diary' : ''}} {{item.inMonth ? '' : 'outside'}} {{item.isToday ? 'is-today' : ''}} {{item.selected ? 'is-selected' : ''}}"
+          data-date="{{item.date}}"
+          bindtap="selectDate"
+        >
+          <text class="tile-day ui-number">{{item.day}}</text>
+          <text wx:if="{{item.diaryCount > 1}}" class="diary-count-pill ui-number">{{item.diaryCount}}</text>
+          <view class="diary-cell-foot">
+            <lp-icon wx:if="{{item.diaryHasImage}}" name="line-image" size="26rpx" color="#b72f46" />
+            <view wx:elif="{{item.diaryCount > 0}}" class="diary-written-dot"></view>
+          </view>
+        </view>
+      </view>
+
+      <!-- LENS-SPECIFIC LEGENDS -->
+      <view wx:if="{{lens === 'period'}}" class="calendar-legend">
+        <view><view class="legend-dot actual"></view>月经期</view>
+        <view><view class="legend-dot predicted"></view>预测经期</view>
+        <view><view class="legend-dot fertile"></view>易孕期</view>
+        <view><view class="legend-dot ovulation"></view>排卵日</view>
+      </view>
+      <view wx:elif="{{lens === 'mood'}}" class="calendar-legend">
+        <view wx:for="{{unifiedMoods}}" wx:key="value"><view class="legend-dot" style="background: {{item.color}};"></view>{{item.label}}</view>
+      </view>
+      <view wx:elif="{{lens === 'diet'}}" class="calendar-legend">
+        <view><view class="legend-dot on-b"></view>早餐</view>
+        <view><view class="legend-dot on-l"></view>午餐</view>
+        <view><view class="legend-dot on-d"></view>晚餐</view>
+        <text class="legend-stat ui-number">{{monthStatText}}</text>
+      </view>
+      <view wx:else class="calendar-legend">
+        <text class="legend-stat ui-number">{{monthStatText}}</text>
+      </view>
     </view>
+
+    <!-- SELECTED-DAY PANEL -->
     <view class="daily-panel">
-      <view class="selected-heading"><button bindtap="goToday">{{selectedDateLabel}}<text wx:if="{{selectedDate !== today}}"> · 回到今天</text></button><text wx:if="{{saving}}">保存中…</text><button class="event-add" bindtap="addRecord"><lp-icon name="line-plus" size="36rpx" color="#b72f46" />记事件</button></view>
-      <view wx:for="{{selectedRecords}}" wx:key="id" class="record-cell" data-id="{{item.id}}" bindtap="openRecord"><view class="cell-copy"><text class="cell-title">{{item.summary}}</text><text class="cell-subtitle">{{item.ownerName}} · {{item.visibilityLabel}}</text></view><lp-icon name="line-right" size="32rpx" color="#81716a" /></view>
+      <view class="selected-heading">
+        <button bindtap="goToday">{{selectedDateLabel}}<text wx:if="{{selectedDate !== today}}"> · 回到今天</text></button>
+        <text wx:if="{{saving}}">保存中…</text>
+        <button class="event-add" bindtap="addRecord"><lp-icon name="line-plus" size="28rpx" color="#b72f46" />记事件</button>
+      </view>
 
-      <view class="quick-row"><view class="quick-label"><lp-icon name="drop" size="38rpx" /><text>经期</text></view><switch color="#fb626d" checked="{{!!activeCycleId}}" bindchange="openCycle" disabled="{{saving || future}}" aria-label="记录经期起止" /></view>
-      <view class="quick-row"><view class="quick-label"><lp-icon name="heart" size="38rpx" /><text>爱爱</text></view><button class="intimacy-add" bindtap="openIntimacy" disabled="{{saving || future}}" aria-label="添加亲密记录"><lp-icon name="plus" size="36rpx" /></button></view>
-      <button wx:for="{{selectedDay.intimacy}}" wx:key="id" class="intimacy-item" data-id="{{item.id}}" bindtap="openIntimacy">{{item.time}} · {{methods[item.method]}}<lp-icon name="line-right" size="32rpx" /></button>
-      <view class="quick-row"><view class="quick-label"><lp-icon name="happy" size="38rpx" /><text>心情</text></view><view class="quick-options"><button wx:for="{{moods}}" wx:key="label" class="quick-icon mood-option {{item.count ? 'chosen' : ''}}" data-index="{{index}}" data-delta="1" bindtap="moodChange" disabled="{{saving || future}}" aria-label="记录{{item.label}}，已有{{item.count}}次"><lp-icon name="{{item.icon}}" size="40rpx" color="{{item.count ? '#c99324' : '#9b918b'}}" /><text class="option-label">{{item.label}}</text><text wx:if="{{item.count}}" class="option-count">{{item.count}}</text></button></view></view>
-      <view class="quick-row"><view class="quick-label"><lp-icon name="tick-square" size="38rpx" /><text>好习惯</text></view><view class="quick-options"><button wx:for="{{habits}}" wx:key="label" class="quick-icon {{item.checked ? 'chosen' : ''}}" style="{{item.checked ? 'color:' + item.color : ''}}" data-index="{{index}}" bindtap="habitChange" disabled="{{saving || future}}" aria-label="{{item.label}}，{{item.checked ? '已打卡，再点取消' : '未打卡'}}"><lp-icon name="{{item.icon}}" size="40rpx" color="{{item.checked ? item.color : '#9b918b'}}" /><text class="option-label">{{item.label}}</text></button></view></view>
+      <view wx:for="{{selectedRecords}}" wx:key="id" class="record-cell" data-id="{{item.id}}" bindtap="openRecord">
+        <view class="cell-copy">
+          <text class="cell-title">{{item.summary}}</text>
+        </view>
+        <lp-icon name="line-right" size="26rpx" color="#968780" />
+      </view>
+
+      <!-- MOOD -->
+      <view wx:if="{{lens === 'mood'}}" class="lens-detail-section">
+        <view class="mood-detail-row">
+          <button
+            wx:for="{{unifiedMoods}}"
+            wx:key="value"
+            class="ui-control mood-detail-chip {{selectedMoodIdx === item.index ? 'is-active' : ''}}"
+            style="{{selectedMoodIdx === item.index ? 'background:' + item.softBg + ';border-color:' + item.color + ';color:' + item.color : ''}}"
+            data-index="{{item.index}}"
+            bindtap="pickUnifiedMood"
+            disabled="{{future}}"
+            aria-pressed="{{selectedMoodIdx === item.index}}"
+          >
+            <lp-mood-face mood="{{item}}" size="44rpx" />
+            <text class="mood-detail-label">{{item.label}}</text>
+          </button>
+        </view>
+      </view>
+
+      <!-- SINGLE MODE: DIET -->
+      <view wx:elif="{{lens === 'diet'}}" class="lens-detail-section">
+        <view wx:for="{{selectedMeals}}" wx:key="slot" class="diet-detail-row">
+          <button
+            class="ui-control diet-toggle-btn {{item.checked ? 'is-checked' : ''}}"
+            style="{{item.checked ? 'background:' + item.softBg + ';border-color:' + item.color : ''}}"
+            data-slot="{{item.slot}}"
+            bindtap="toggleSelectedMeal"
+            disabled="{{future}}"
+          >
+            <lp-icon class="diet-detail-icon" name="{{item.icon}}" size="32rpx" color="{{item.checked ? item.iconColor : '#8c7e78'}}" full-size="{{true}}" />
+          </button>
+          <view class="diet-detail-copy" data-slot="{{item.slot}}" bindtap="toggleSelectedMeal">
+            <text class="diet-detail-name">{{item.label}}</text>
+            <text class="diet-detail-state">{{item.checked ? (item.hasPhoto ? '已打卡 · 已附图' : '已打卡') : '未打卡'}}</text>
+          </view>
+          <lp-meal-photo wx:if="{{item.hasPhoto}}" class="diet-detail-thumb" src="{{item.photoUrl}}" label="{{item.label}}照片" bind:preview="previewMealImage" />
+          <button wx:if="{{!future}}" class="ui-control diet-photo-btn" data-slot="{{item.slot}}" bindtap="pickSelectedMealPhoto">
+            <lp-icon name="line-camera" size="28rpx" color="#b72f46" />
+            <text>{{item.hasPhoto ? '换图' : '加图'}}</text>
+          </button>
+        </view>
+      </view>
+
+      <!-- SINGLE MODE: WATER -->
+      <view wx:elif="{{lens === 'water'}}" class="lens-detail-section">
+        <view class="water-detail-head">
+          <view class="water-detail-nums">
+            <text class="water-detail-big ui-number">{{selectedWaterMl}}</text>
+            <text class="water-detail-cap ui-number"> / 2000 ml</text>
+          </view>
+          <view class="water-detail-pct ui-number">
+            <lp-icon wx:if="{{selectedWaterPercent >= 100}}" name="line-sparkles" size="24rpx" color="#d98a2b" full-size="{{true}}" />
+            <text>{{selectedWaterPercent}}%</text>
+          </view>
+        </view>
+        <view class="water-detail-slider-wrap">
+          <lp-water-slider
+            value="{{selectedWaterMl}}"
+            min="{{0}}"
+            max="{{2000}}"
+            step="{{50}}"
+            disabled="{{future}}"
+            show-scale="{{false}}"
+            bind:changing="onWaterSliderChanging"
+            bind:change="onWaterSliderChanged"
+          />
+        </view>
+        <view wx:if="{{!future}}" class="water-quick-row">
+          <button class="ui-control quick-cup" data-delta="200" bindtap="adjustSelectedWater">+200ml</button>
+          <button class="ui-control quick-cup" data-delta="350" bindtap="adjustSelectedWater">+350ml</button>
+          <button class="ui-control quick-cup" data-delta="500" bindtap="adjustSelectedWater">+500ml</button>
+          <button class="ui-control quick-cup is-reset" data-delta="-2000" bindtap="adjustSelectedWater">清零</button>
+        </view>
+      </view>
+
+      <!-- SINGLE MODE: WORKOUT -->
+      <view wx:elif="{{lens === 'workout'}}" class="lens-detail-section">
+        <view class="workout-detail-row">
+          <view wx:if="{{selectedWorkoutLabel}}" class="workout-detail-badge" style="background: {{selectedWorkoutBg}}; color: {{selectedWorkoutColor}};">
+            <lp-icon class="workout-detail-icon" name="{{selectedWorkoutIcon}}" size="40rpx" color="{{selectedWorkoutIconColor}}" full-size="{{true}}" />
+            <view class="workout-detail-copy">
+              <text class="workout-detail-title">{{selectedWorkoutLabel}}</text>
+              <text wx:if="{{selectedWorkoutDuration > 0}}" class="workout-detail-sub ui-number">{{selectedWorkoutDuration}} 分钟</text>
+            </view>
+          </view>
+          <text wx:else class="cmp-empty">这一天还没有锻炼记录</text>
+          <button wx:if="{{!future}}" class="ui-control diet-photo-btn" bindtap="openWorkoutSheet">
+            <text>{{selectedWorkoutLabel ? '修改' : '记录锻炼'}}</text>
+          </button>
+        </view>
+      </view>
+
+      <!-- SINGLE MODE: DIARY -->
+      <view wx:elif="{{lens === 'diary'}}" class="lens-detail-section">
+        <view wx:for="{{selectedDiaryEntries}}" wx:key="id" class="diary-entry-row" data-id="{{item.id}}" bindtap="openDiaryEntry">
+          <view class="diary-entry-copy">
+            <text class="diary-entry-title">{{item.displayTitle}}</text>
+            <view class="diary-entry-meta"><text>{{item.time}}</text>
+              <lp-mood-face wx:if="{{moodFaces[item.mood]}}" mood="{{moodFaces[item.mood]}}" size="28rpx" />
+              <text wx:if="{{item.mood}}">{{moodFaces[item.mood] ? moodFaces[item.mood].label : item.mood}}</text><text wx:if="{{item.imageCount > 0}}">· {{item.imageCount}} 图</text>
+            </view>
+          </view>
+          <lp-icon name="line-right" size="26rpx" color="#968780" />
+        </view>
+        <view wx:if="{{selectedDiaryEntries.length === 0}}" class="diary-empty-row">
+          <text class="cmp-empty">这一天还没有日记</text>
+        </view>
+        <button class="ui-control diary-write-btn" bindtap="writeDiaryForDate">
+          <lp-icon name="line-compose" size="28rpx" color="#b72f46" />
+          <text>写这一天的日记</text>
+        </button>
+      </view>
+
+      <!-- SINGLE MODE: PERIOD (FULL LEGACY PRESERVED) -->
+      <block wx:else>
+        <view class="quick-row"><view class="quick-label"><lp-icon name="drop" size="34rpx" color="#b72f46" /><text>经期</text></view><switch color="#c83d53" checked="{{!!activeCycleId}}" bindchange="openCycle" disabled="{{saving || future}}" aria-label="记录经期起止" /></view>
+        <view class="quick-row"><view class="quick-label"><lp-icon name="heart" size="34rpx" color="#b72f46" /><text>爱爱</text></view><button class="intimacy-add" bindtap="openIntimacy" disabled="{{saving || future}}" aria-label="添加亲密记录"><lp-icon name="line-plus" size="32rpx" color="#74645f" /></button></view>
+        <button wx:for="{{selectedDay.intimacy}}" wx:key="id" class="intimacy-item" data-id="{{item.id}}" bindtap="openIntimacy">{{item.time}} · {{methods[item.method]}}<lp-icon name="line-right" size="26rpx" color="#968780" /></button>
+        <view class="quick-row"><view class="quick-label"><lp-icon name="happy" size="34rpx" color="#b72f46" /><text>心情</text></view><view class="quick-options"><button wx:for="{{moods}}" wx:key="label" class="quick-icon mood-option {{selectedMoodIdx === index ? 'chosen' : ''}}" data-index="{{index}}" bindtap="pickUnifiedMood" disabled="{{future}}" aria-pressed="{{selectedMoodIdx === index}}" aria-label="记录{{item.label}}，已有{{item.count}}次"><lp-mood-face mood="{{unifiedMoods[index]}}" size="36rpx" /><text class="option-label">{{item.label}}</text><text wx:if="{{item.count}}" class="option-count">{{item.count}}</text></button></view></view>
+        <view class="quick-row"><view class="quick-label"><lp-icon name="tick-square" size="34rpx" color="#b72f46" /><text>好习惯</text></view><view class="quick-options"><button wx:for="{{habits}}" wx:key="label" class="quick-icon {{item.checked ? 'chosen' : ''}}" style="{{item.checked ? 'color:' + item.color : ''}}" data-index="{{index}}" bindtap="habitChange" disabled="{{saving || future}}" aria-label="{{item.label}}，{{item.checked ? '已打卡，再点取消' : '未打卡'}}"><lp-icon name="{{item.icon}}" size="36rpx" color="{{item.checked ? item.color : '#968780'}}" /><text class="option-label">{{item.label}}</text></button></view></view>
+      </block>
     </view>
-    <view class="record-actions"><button class="quiet-button" bindtap="toggleDetails">{{detailsOpen ? '收起详细记录' : '详细记录与撤销'}}<lp-icon name="line-down" size="32rpx" /></button><button class="quiet-button" bindtap="openSettings">周期设置</button></view>
-    <view wx:if="{{detailsOpen}}" class="record-details">
 
-      <view class="choice-grid"><button wx:for="{{moods}}" wx:key="label" class="undo-button" data-index="{{index}}" data-delta="-1" bindtap="moodChange" disabled="{{saving || future || !item.count}}">{{item.label}} −1</button></view>
-      <block wx:if="{{activeCycleId || selectedDay.flow || selectedDay.pain}}"><text class="health-note">流量</text><view class="choice-grid"><button wx:for="{{flows}}" wx:key="*this" class="choice {{selectedDay.flow === index + 1 ? 'chosen' : ''}}" data-kind="flow" data-value="{{index + 1}}" bindtap="levelChange" disabled="{{saving || future}}">{{item}}</button></view><text class="health-note">痛经</text><view class="choice-grid"><button wx:for="{{pains}}" wx:key="*this" class="choice {{selectedDay.pain === index + 1 ? 'chosen' : ''}}" data-kind="pain" data-value="{{index + 1}}" bindtap="levelChange" disabled="{{saving || future}}">{{item}}</button></view></block>
-    </view>
-
+    <block wx:if="{{lens === 'period'}}">
+      <view class="record-actions">
+        <button class="quiet-button" bindtap="toggleDetails">{{detailsOpen ? '收起详细记录' : '详细记录与撤销'}}<lp-icon name="line-down" size="32rpx" /></button>
+        <button class="quiet-button" bindtap="openSettings">周期设置</button>
+      </view>
+      <view wx:if="{{detailsOpen}}" class="record-details">
+        <view class="choice-grid"><button wx:for="{{moods}}" wx:key="label" class="undo-button" data-index="{{index}}" data-delta="-1" bindtap="moodChange" disabled="{{saving || future || !item.count}}">{{item.label}} −1</button></view>
+        <block wx:if="{{activeCycleId || selectedDay.flow || selectedDay.pain}}">
+          <text class="health-note">流量</text>
+          <view class="choice-grid"><button wx:for="{{flows}}" wx:key="*this" class="choice {{selectedDay.flow === index + 1 ? 'chosen' : ''}}" data-kind="flow" data-value="{{index + 1}}" bindtap="levelChange" disabled="{{saving || future}}">{{item}}</button></view>
+          <text class="health-note">痛经</text>
+          <view class="choice-grid"><button wx:for="{{pains}}" wx:key="*this" class="choice {{selectedDay.pain === index + 1 ? 'chosen' : ''}}" data-kind="pain" data-value="{{index + 1}}" bindtap="levelChange" disabled="{{saving || future}}">{{item}}</button></view>
+        </block>
+      </view>
+    </block>
   </block>
-  <view wx:if="{{editor}}" class="drawer-backdrop" bindtap="closeEditor"><view class="record-drawer" catchtap="noop">
-    <view class="drawer-heading"><text class="drawer-title">{{editor === 'cycle' ? '经期起止' : editor === 'settings' ? '周期设置' : '亲密记录'}}</text><button class="quiet-button" bindtap="closeEditor" disabled="{{saving}}">关闭</button></view>
-    <view wx:if="{{editor === 'cycle'}}">
-      <picker mode="date" value="{{editStart}}" end="{{today}}" data-field="editStart" bindchange="editField"><view class="edit-control">开始日期　{{editStart}}</view></picker>
-      <picker mode="date" value="{{editEnd || selectedDate}}" start="{{editStart}}" end="{{today}}" data-field="editEnd" bindchange="editField"><view class="edit-control">结束日期　{{editEnd || '未确认，点击选择'}}</view></picker>
-      <button class="quiet-button" bindtap="clearEnd">暂不确认结束</button>
+
+  <!-- MORE SHEET (PERIOD / SETTINGS / STATS / EVENTS) -->
+  <view wx:if="{{moreSheetOpen}}" class="drawer-backdrop" bindtap="closeMoreSheet">
+    <view class="record-drawer" catchtap="noop">
+      <view class="drawer-heading"><text class="drawer-title">更多</text><button class="quiet-button" bindtap="closeMoreSheet">关闭</button></view>
+      <view class="more-menu-list">
+        <button class="ui-control more-menu-row" bindtap="enterPeriodLens">
+          <lp-icon name="drop" size="36rpx" color="#b72f46" />
+          <view class="more-menu-copy"><text class="more-menu-title">经期记录</text><text class="more-menu-sub">{{summary}}</text></view>
+          <lp-icon name="line-right" size="26rpx" color="#968780" />
+        </button>
+        <button class="ui-control more-menu-row" bindtap="openSettingsFromMore">
+          <lp-icon name="line-settings" size="36rpx" color="#493d38" />
+          <view class="more-menu-copy"><text class="more-menu-title">周期设置</text></view>
+          <lp-icon name="line-right" size="26rpx" color="#968780" />
+        </button>
+        <button class="ui-control more-menu-row" bindtap="openStatsFromMore">
+          <lp-icon name="line-chart" size="36rpx" color="#493d38" />
+          <view class="more-menu-copy"><text class="more-menu-title">健康统计</text></view>
+          <lp-icon name="line-right" size="26rpx" color="#968780" />
+        </button>
+        <button class="ui-control more-menu-row" bindtap="addRecordFromMore">
+          <lp-icon name="line-plus" size="36rpx" color="#493d38" />
+          <view class="more-menu-copy"><text class="more-menu-title">记录生活事件</text></view>
+          <lp-icon name="line-right" size="26rpx" color="#968780" />
+        </button>
+      </view>
     </view>
-    <view wx:elif="{{editor === 'settings'}}">
-      <text class="health-note">周期预测不能作为避孕依据。</text>
-      <label>周期长度（15～100 天）<input aria-label="周期长度，15到100天" class="edit-control" name="cycleLength" type="number" value="{{editCycleLength}}" data-field="editCycleLength" bindinput="editField" /></label>
-      <label>经期长度（2～14 天）<input aria-label="经期长度，2到14天" class="edit-control" name="periodLength" type="number" value="{{editPeriodLength}}" data-field="editPeriodLength" bindinput="editField" /></label>
+  </view>
+
+  <!-- WORKOUT SHEET -->
+  <view wx:if="{{workoutSheetOpen}}" class="drawer-backdrop" bindtap="closeWorkoutSheet">
+    <view class="record-drawer" catchtap="noop">
+      <view class="drawer-heading"><text class="drawer-title">锻炼记录</text><button class="quiet-button" bindtap="closeWorkoutSheet">关闭</button></view>
+      <view class="workout-grid">
+        <button
+          wx:for="{{allWorkouts}}"
+          wx:key="type"
+          class="ui-control workout-tile-btn {{workoutDraftType === item.type ? 'is-selected' : ''}}"
+          style="{{workoutDraftType === item.type ? 'background:' + item.softBg + ';border-color:' + item.color + ';color:' + item.color : ''}}"
+          data-type="{{item.type}}"
+          bindtap="selectWorkoutDraft"
+        >
+          <lp-icon class="workout-sheet-icon" name="{{item.icon}}" size="38rpx" color="{{workoutDraftType === item.type ? item.iconColor : '#8c7e78'}}" full-size="{{true}}" />
+          <text class="workout-sheet-label">{{item.label}}</text>
+        </button>
+      </view>
+      <view wx:if="{{workoutDraftType && workoutDraftType !== 'rest'}}" class="duration-block">
+        <text class="health-note">时长</text>
+        <view class="duration-row">
+          <button wx:for="{{workoutDurations}}" wx:key="*this" class="ui-control duration-pill {{workoutDraftDuration === item ? 'is-selected' : ''}}" data-min="{{item}}" bindtap="selectWorkoutDuration"><text class="ui-number">{{item}}分</text></button>
+        </view>
+      </view>
+      <button class="drawer-action" bindtap="confirmSelectedWorkout">保存</button>
+      <button wx:if="{{selectedWorkoutLabel}}" class="quiet-button drawer-delete" bindtap="clearSelectedWorkout">清除当天记录</button>
     </view>
-    <view wx:else><picker mode="time" value="{{editTime}}" data-field="editTime" bindchange="editField"><view class="edit-control">时间　{{editTime}}</view></picker><picker range="{{methods}}" value="{{editMethod}}" data-field="editMethod" bindchange="editField"><view class="edit-control">措施　{{methods[editMethod]}}</view></picker></view>
-    <button class="drawer-action" bindtap="saveEditor" loading="{{saving}}" disabled="{{saving}}">保存</button>
-    <button wx:if="{{editId && editor !== 'settings'}}" class="quiet-button" bindtap="deleteEditor" disabled="{{saving}}">删除记录</button>
-  </view></view>
+  </view>
+
+  <!-- LEGACY PERIOD / INTIMACY / SETTINGS DRAWER -->
+  <view wx:if="{{editor}}" class="drawer-backdrop" bindtap="closeEditor">
+    <view class="record-drawer" catchtap="noop">
+      <view class="drawer-heading"><text class="drawer-title">{{editor === 'cycle' ? '经期起止' : editor === 'settings' ? '周期设置' : '亲密记录'}}</text><button class="quiet-button" bindtap="closeEditor" disabled="{{saving}}">关闭</button></view>
+      <view wx:if="{{editor === 'cycle'}}">
+        <picker mode="date" value="{{editStart}}" end="{{today}}" data-field="editStart" bindchange="editField"><view class="edit-control">开始日期　{{editStart}}</view></picker>
+        <picker mode="date" value="{{editEnd || selectedDate}}" start="{{editStart}}" end="{{today}}" data-field="editEnd" bindchange="editField"><view class="edit-control">结束日期　{{editEnd || '未确认，点击选择'}}</view></picker>
+        <button class="quiet-button" bindtap="clearEnd">暂不确认结束</button>
+      </view>
+      <view wx:elif="{{editor === 'settings'}}">
+        <text class="health-note">周期预测不能作为避孕依据。</text>
+        <label>周期长度（15～100 天）<input aria-label="周期长度，15到100天" class="edit-control" name="cycleLength" type="number" value="{{editCycleLength}}" data-field="editCycleLength" bindinput="editField" /></label>
+        <label>经期长度（2～14 天）<input aria-label="经期长度，2到14天" class="edit-control" name="periodLength" type="number" value="{{editPeriodLength}}" data-field="editPeriodLength" bindinput="editField" /></label>
+      </view>
+      <view wx:else>
+        <picker mode="time" value="{{editTime}}" data-field="editTime" bindchange="editField"><view class="edit-control">时间　{{editTime}}</view></picker>
+        <picker range="{{methods}}" value="{{editMethod}}" data-field="editMethod" bindchange="editField"><view class="edit-control">措施　{{methods[editMethod]}}</view></picker>
+      </view>
+      <button class="drawer-action" bindtap="saveEditor" loading="{{saving}}" disabled="{{saving}}">保存</button>
+      <button wx:if="{{editId && editor !== 'settings'}}" class="quiet-button drawer-delete" bindtap="deleteEditor" disabled="{{saving}}">删除记录</button>
+    </view>
+  </view>
 </view>
+<lp-mood-celebration visible="{{!!moodCelebration}}" celebration="{{moodCelebration}}" bind:close="closeMoodCelebration" />

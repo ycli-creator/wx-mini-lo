@@ -1,30 +1,35 @@
-import { lovePointsService } from '../../services/love-points'
-import { isCloudEnabled } from '../../config/env'
-import { showError } from '../../utils/ui'
+import { hideSharing, showError } from '../../utils/ui'
+import { closeAccount, restartAccount } from '../../services/account'
 
 Page({
-  data: { loading: true, loadError: false, cloudEnabled: isCloudEnabled() },
-  async onShow() { await this.refresh() },
-  async refresh() {
-    this.setData({ loading: true, loadError: false })
-    try {
-      const state = await lovePointsService.getState()
-      if (!state.profileComplete) {
-        wx.navigateTo({ url: '/pages/profile/edit?onboarding=1' })
-        return
-      }
-      if (!state.preferences.onboardingCompleted) {
-        wx.navigateTo({ url: '/pages/onboarding/index' })
-        return
-      }
-      if (state.bound) {
-        wx.switchTab({ url: '/pages/home/index' })
-        return
-      }
-    } catch (error) { this.setData({ loadError: true }); showError(error) }
-    finally { this.setData({ loading: false }) }
+  data: { status: '', busy: false },
+  onLoad(options: { account?: string }) {
+    if (options.account === 'closed') this.setData({ status: 'closed' })
+    if (options.account === 'resume') void this.resume()
   },
-  goInvite() { wx.navigateTo({ url: '/pages/invite/create' }) },
-  goJoin() { wx.navigateTo({ url: '/pages/invite/join' }) },
-  goSolo() { wx.switchTab({ url: '/pages/home/index' }) },
+  onShow() {
+    hideSharing()
+    if (!this.data.status) wx.switchTab({ url: '/pages/home/index' })
+  },
+  async resume() {
+    if (this.data.busy) return
+    this.setData({ busy: true, status: 'closing' })
+    try {
+      await closeAccount()
+      this.setData({ status: 'closed' })
+    } catch (error) {
+      this.setData({ status: 'error' })
+      showError(error)
+    } finally { this.setData({ busy: false }) }
+  },
+  async restart() {
+    if (this.data.busy || this.data.status !== 'closed') return
+    this.setData({ busy: true })
+    try {
+      await restartAccount()
+      this.home()
+    } catch (error) { showError(error) }
+    finally { this.setData({ busy: false }) }
+  },
+  home() { wx.reLaunch({ url: '/pages/home/index' }) },
 })

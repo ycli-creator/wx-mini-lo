@@ -1,10 +1,10 @@
 :host { display: block; }
-.header { margin-bottom: 36rpx; }
-.heading-row { min-height: 72rpx; display: flex; align-items: center; }
+.header { margin-bottom: 24rpx; }
+.heading-row { min-height: 76rpx; display: flex; align-items: center; }
 .heading-copy { min-width: 0; flex: 1; }
-.back-button { width: 88rpx; min-width: 44px; min-height: max(44px, 88rpx); margin: 0 12rpx 0 -16rpx; padding: 0; display: flex; flex: none; align-items: center; justify-content: center; background: transparent; }
+.back-button { width: 84rpx; min-width: 44px; min-height: max(44px, 84rpx); margin: 0 8rpx 0 -18rpx; padding: 0; display: flex; flex: none; align-items: center; justify-content: center; background: transparent; }
 .back-button::after { border: 0; }
-.back-button--pressed { opacity: 0.72; transform: scale(0.96); }
-.title { display: block; color: #2f2928; font-size: var(--lp-type-title, 44rpx); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-.has-back .title { font-size: var(--lp-type-section, 34rpx); }
-.subtitle { display: block; margin-top: 2rpx; color: #8a7c78; font-size: 24rpx; line-height: 36rpx; }
+.back-button--pressed { opacity: 0.65; transform: scale(0.96); }
+.title { display: block; color: var(--lp-text-primary, #2f2928); font-size: var(--lp-type-title, 46rpx); font-weight: 600; line-height: 1.3; letter-spacing: -.015em; overflow-wrap: anywhere; }
+.has-back .title { font-size: var(--lp-type-section, 32rpx); letter-spacing: 0; }
+.subtitle { display: block; margin-top: 4rpx; color: var(--lp-text-secondary, #74645f); font-size: var(--lp-type-caption, 24rpx); line-height: 1.4; }

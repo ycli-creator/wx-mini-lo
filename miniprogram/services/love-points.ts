@@ -1,3 +1,4 @@
+import * as policy from '../config/personal-use.js'
 import { createInitialState, resetState, updateState, readState } from '../store/state'
 import { buildAchievements } from '../utils/achievements'
 import type {
@@ -27,6 +28,8 @@ import type {
 } from '../types/index'
 import { getTaskCycleMeta, rollTaskCycles } from '../store/state'
 import { runAction } from './client'
+import { setLocalSharedMood } from './health'
+import { MOOD_VALUES, moodIndex, todayKey as healthToday, validDate } from '../utils/health-domain'
 import { isCloudEnabled } from '../config/env'
 
 const uid = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`
@@ -105,7 +108,8 @@ const operationKey = (scope: string) => {
 
 const currentTask = (state: LovePointsState, taskId?: string) => {
   const tasks = state.tasks.filter((task) => !task.spaceType || task.spaceType === state.activeSpaceType)
-  return tasks.find((task) => task.id === (taskId || state.selectedTaskId)) || tasks[0]
+  if (taskId) return tasks.find(task => task.id === taskId)
+  return tasks.find(task => task.id === state.selectedTaskId) || tasks[0]
 }
 
 const upsertRedemption = (draft: LovePointsState, rewardId: string, values: Omit<RewardRedemption, 'rewardId'>) => {
@@ -123,7 +127,7 @@ const syncSelectedTask = (draft: LovePointsState, task: TaskItem) => {
 
 const applyLocalRedemption = (draft: LovePointsState, reward: Reward) => {
   const balance = reward.pointsType === 'shared' ? draft.sharedPoints : draft.personalPoints
-  if (balance < reward.cost) throw new Error('当前积分不足，先一起完成待办吧')
+  if (balance < reward.cost) throw new Error('当前积分不足，可先完成待办获得积分')
   const nextBalance = balance - reward.cost
   if (reward.pointsType === 'shared') draft.sharedPoints = nextBalance
   else draft.personalPoints = nextBalance
@@ -153,7 +157,7 @@ const applyLocalRedemption = (draft: LovePointsState, reward: Reward) => {
 export const lovePointsService = {
   getState: async (): Promise<LovePointsState> => {
     const state = normalizeState(await runAction('home.summary', {}, readState))
-    if (state.bound && isCloudEnabled()) state.heat = await runAction('heat.summary', {}, () => state.heat)
+    if (!policy.personalOnly && state.bound && isCloudEnabled()) state.heat = await runAction('heat.summary', {}, () => state.heat)
     return state
   },
 
@@ -166,8 +170,7 @@ export const lovePointsService = {
     backgroundUrl?: string
   }): Promise<LovePointsState> => runAction('profile.update', input, () => updateState((draft) => {
     const nickname = input.nickname.trim()
-    if (!nickname) throw new Error('请填写你的用户名')
-    if (nickname.length > 24) throw new Error('用户名最多 24 个字')
+    if (nickname.length > 24) throw new Error('昵称最多 24 个字')
     draft.profile = {
       ...draft.profile,
       nickname,
@@ -176,9 +179,9 @@ export const lovePointsService = {
       gender: input.gender,
       region: input.region.trim().slice(0, 60),
       hobbies: input.hobbies.map((item) => item.trim()).filter(Boolean).slice(0, 12),
-      completed: true,
+      completed: Boolean(nickname),
     }
-    draft.profileComplete = true
+    draft.profileComplete = Boolean(nickname)
   })),
 
   updateProfilePrivacy: async (privacy: LovePointsState['profile']['privacy']): Promise<LovePointsState> =>
@@ -295,6 +298,10 @@ export const lovePointsService = {
     const title = input.title.trim()
     if (input.type === 'event' && !title) throw new Error('请填写事件名称')
     let record = input.id ? draft.dailyRecords.find((item) => item.id === input.id && item.ownerIsSelf) : undefined
+    if (input.type === 'mood' && (record?.type !== 'mood' || record.date !== input.date || record.mood !== input.mood)) {
+      if (!validDate(input.date) || input.date > healthToday()) throw new Error('只能记录今天或过去的心情')
+      setLocalSharedMood(input.date, MOOD_VALUES[moodIndex(input.mood)] || '')
+    }
     if (!record) {
       record = {
         id: uid('record'),
@@ -304,7 +311,7 @@ export const lovePointsService = {
         note: input.note.trim(),
         mood: input.mood,
         periodFlow: input.periodFlow,
-        visibility: draft.bound ? input.visibility : 'self',
+        visibility: draft.bound && input.type !== 'period' ? input.visibility : 'self',
         media: (input.media || []).slice(0, 9),
         ownerIsSelf: true,
         ownerName: draft.profile.nickname || '我',
@@ -320,7 +327,7 @@ export const lovePointsService = {
         note: input.note.trim(),
         mood: input.mood,
         periodFlow: input.periodFlow,
-        visibility: draft.bound ? input.visibility : 'self',
+        visibility: draft.bound && input.type !== 'period' ? input.visibility : 'self',
         media: (input.media || []).slice(0, 9),
       })
     }
@@ -422,7 +429,7 @@ export const lovePointsService = {
       id: planType === 'long_term' ? templateId : `${templateId}:${meta.cycleKey}`,
       templateId,
       title: input.title.trim(),
-      description: input.description.trim() || '你们共同创建的新待办',
+      description: input.description.trim(),
       taskType: pointsType,
       pointsType,
       points: input.points,
@@ -572,7 +579,7 @@ export const lovePointsService = {
         draft.ledger.unshift({
           id: ledgerId,
           title: task.title,
-          detail: '刚刚由对方确认完成',
+          detail: task.pointsType === 'personal' ? '待办已完成' : '刚刚由对方确认完成',
           amount: task.points,
           balance: nextBalance,
           type: task.pointsType,
@@ -645,11 +652,11 @@ export const lovePointsService = {
       const reward: Reward = {
         id: uid('custom'),
         name: input.name.trim(),
-        description: input.description.trim() || '你们共同创建的心愿',
+        description: input.description.trim(),
         cost: input.cost,
         pointsType: draft.activeSpaceType === 'couple' ? 'shared' : 'personal',
         expiry: input.expiry?.trim() || '创建后 365 天内',
-        condition: input.condition?.trim() || '由双方共同商量使用时间',
+        condition: input.condition?.trim() || '',
         approvalRequired: draft.activeSpaceType === 'couple' && Boolean(input.approvalRequired),
         beneficiaryType: draft.activeSpaceType === 'couple' ? (input.beneficiaryType || 'couple') : 'self',
         spaceType: draft.activeSpaceType,
@@ -666,7 +673,7 @@ export const lovePointsService = {
       if (!reward) throw new Error('心愿不存在或已下架')
       if (draft.redeemedRewardId === reward.id && ['pending', 'active'].includes(draft.redemptionStatus)) return
       const balance = reward.pointsType === 'shared' ? draft.sharedPoints : draft.personalPoints
-      if (balance < reward.cost) throw new Error('当前积分不足，先一起完成待办吧')
+      if (balance < reward.cost) throw new Error('当前积分不足，可先完成待办获得积分')
       if (reward.approvalRequired) {
         draft.selectedRewardId = reward.id
         draft.redeemedRewardId = reward.id
@@ -745,7 +752,7 @@ export const lovePointsService = {
       draft.ledger.unshift({
         id: uid('refund'),
         title: `心愿退款「${reward.name}」`,
-        detail: '刚刚由对方确认通过',
+        detail: reward.pointsType === 'personal' ? '积分已退回' : '刚刚由对方确认通过',
         amount: reward.cost,
         balance: nextBalance,
         type: reward.pointsType,

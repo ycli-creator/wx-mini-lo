@@ -1,0 +1,2 @@
+<image wx:if="{{url}}" class="photo" src="{{url}}" data-url="{{url}}" mode="aspectFill" lazy-load="{{true}}" binderror="imageError" />
+<view wx:elif="{{failed}}" class="retry" catchtap="retry" aria-role="button" aria-label="重新加载照片">重试</view>

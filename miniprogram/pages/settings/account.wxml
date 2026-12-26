@@ -1,0 +1,30 @@
+<page-meta root-font-size="system" />
+<view class="screen settings-screen">
+  <lp-header title="账号与数据管理" />
+  <lp-page-state wx:if="{{loading || loadError}}" loading="{{loading}}" loading-text="正在读取账号" error-text="账号信息加载失败" bind:retry="refresh" />
+  <block wx:else>
+    <view class="surface-group">
+      <view class="list-cell">
+        <view class="cell-icon"><lp-icon name="line-shield" size="34rpx" color="#493d38" /></view>
+        <view class="cell-copy"><text class="cell-title">登录方式</text></view>
+        <text class="cell-value">{{cloud ? '微信' : '本机'}}</text>
+      </view>
+      <view class="list-cell" hover-class="pressed" bind:tap="editProfile" aria-role="button">
+        <view class="cell-icon"><lp-icon name="line-profile" size="34rpx" color="#493d38" /></view>
+        <view class="cell-copy"><text class="cell-title">昵称</text></view>
+        <text class="cell-value account-name">{{nickname || '未设置'}}</text>
+        <lp-icon name="line-right" size="26rpx" color="#968780" />
+      </view>
+    </view>
+    <view class="surface-group">
+      <view class="list-cell" hover-class="pressed" bind:tap="clearDrafts" aria-role="button">
+        <view class="cell-icon"><lp-icon name="line-trash" size="34rpx" color="#493d38" /></view>
+        <view class="cell-copy"><text class="cell-title">清除本机日记暂存</text></view>
+        <text class="cell-value">{{count}} 条</text>
+      </view>
+    </view>
+    <view class="surface-group">
+      <view class="list-cell account-close" hover-class="pressed" bind:tap="close" aria-role="button">{{closing ? '正在注销…' : '注销账号'}}</view>
+    </view>
+  </block>
+</view>

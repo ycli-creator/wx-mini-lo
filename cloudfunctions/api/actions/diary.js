@@ -1,4 +1,4 @@
-const { db, collections, hashCode } = require('../lib/shared')
+const { db, collections, hashCode, diaryScope, assertActive } = require('../lib/shared')
 const { ApiError, assert } = require('../lib/errors')
 const { normalize } = require('../lib/diary-domain')
 const health = require('./health')
@@ -13,7 +13,7 @@ const list = async ({ openid, payload = {} }) => {
   const rows = result.data.filter((row) => row.id !== cursor)
   const dates = [...new Set(rows.filter((row) => !row.draft && !row.deleted).map((row) => row.date))]
   const days = dates.length ? (await db.collection(collections.healthDays).where({ ownerOpenId: openid, date: db.command.in(dates) }).limit(100).get()).data : []
-  const sharedMoods = new Map(days.filter((day) => typeof day.moodValue === 'string').map((day) => [day.date, day.moodValue]))
+  const sharedMoods = new Map(days.map(health.projectDay).filter((day) => typeof day.moodValue === 'string').map((day) => [day.date, day.moodValue]))
   return { entries: rows.map((row) => ({ ...project(row), ...(!row.draft && !row.deleted && sharedMoods.has(row.date) ? { mood: sharedMoods.get(row.date) } : {}) })), cursor: result.data.length === 50 ? rows[rows.length - 1].id : '' }
 }
 const save = async ({ openid, payload = {} }) => {
@@ -24,6 +24,7 @@ const save = async ({ openid, payload = {} }) => {
   assert(sources.every((src) => /^cloud:\/\/[^/]+\/diary\/private\/(images|audio|drawings)\/[a-zA-Z0-9_.-]+$/.test(src)), 'DIARY_INPUT_INVALID', '请先上传日记私密附件再保存')
   const id = `diary_${hashCode(`${openid}:${payload.id}`)}`
   return db.runTransaction(async (transaction) => {
+    assertActive((await transaction.collection(collections.users).doc(openid).get()).data)
     let stored
     try { stored = (await transaction.collection(collections.diaries).doc(id).get()).data }
     catch (error) {
@@ -36,7 +37,7 @@ const save = async ({ openid, payload = {} }) => {
         if (payload[key] === undefined && stored[key] !== undefined) values[key] = stored[key]
       }
     }
-    const fingerprint = hashCode(JSON.stringify({ version: payload.version, ...values }))
+    const fingerprint = hashCode(JSON.stringify({ version: payload.version, ...values, ...(payload.moodChanged === false ? { moodChanged: false } : {}) }))
     if (stored && stored.lastMutation === fingerprint) {
       const day = !stored.draft && !stored.deleted ? await health.getOne(transaction, collections.healthDays, `${health.ownerId(openid)}_${stored.date}`) : null
       return { ...project(stored), ...(typeof day?.moodValue === 'string' ? { mood: day.moodValue } : {}) }
@@ -53,14 +54,8 @@ const save = async ({ openid, payload = {} }) => {
       const dayId = `${profileId}_${values.date}`
       const dayDoc = await health.getOne(transaction, collections.healthDays, dayId)
       const day = dayDoc ? health.projectDay(dayDoc) : healthDomain.emptyDay(values.date)
-      if (payload.moodChanged === true || values.mood !== (stored?.mood || '') || (values.mood && (!stored || stored.draft || stored.date !== values.date))) {
-        const next = healthDomain.setDayMood(day, values.mood)
-        if (next.moodValue !== day.moodValue) {
-          const profile = health.projectProfile(await health.getOne(transaction, collections.healthProfiles, profileId))
-          await transaction.collection(collections.healthProfiles).doc(profileId).set({ data: { ...profile, version: profile.version + 1, ownerOpenId: openid, updatedAt: new Date() } })
-          await transaction.collection(collections.healthDays).doc(dayId).set({ data: { ...next, ownerOpenId: openid, updatedAt: new Date() } })
-        }
-        dailyMood = next.moodValue
+      if (healthDomain.shouldSyncDiaryMood(payload.moodChanged, values, stored, day.moodValue)) {
+        dailyMood = await health.saveDailyMood(transaction, openid, day, values.mood)
       } else dailyMood = day.moodValue
     }
     await transaction.collection(collections.diaries).doc(id).set({ data: entry })
@@ -73,4 +68,4 @@ const history = async ({ openid, payload = {} }) => {
   assert(result.data.length, 'DIARY_NOT_FOUND', '日记不存在或无权查看')
   return result.data[0].history || []
 }
-module.exports = { list, save, history, scope: async ({ openid }) => hashCode(`diary-recovery:${openid}`) }
+module.exports = { list, save, history, scope: async ({ openid, user }) => diaryScope(openid, user) }

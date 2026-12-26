@@ -1,16 +1,15 @@
 import { isCloudEnabled } from '../../config/env'
+import { mediaPrefix } from '../../services/client'
 import { lovePointsService } from '../../services/love-points'
-import { canCompleteTask, chooseTaskImages, uploadTaskEvidence, type DraftImage } from '../../services/task-completion'
+import { canCompleteTask, canSettleTask, chooseTaskImages, uploadTaskEvidence, type DraftImage } from '../../services/task-completion'
 import { createInitialState } from '../../store/state'
 import type { CommunityMedia, CompletionRequirement, TaskActivity, TaskItem } from '../../types/index'
-import { showError, showSuccess } from '../../utils/ui'
+import { showError, showSuccess, hideSharing } from '../../utils/ui'
 
 type DisplayLog = TaskActivity & { timeLabel: string }
-type CalendarCell = { date: string; day: string; month: string; selfCompleted: boolean; partnerCompleted: boolean; isToday: boolean }
 const isCancelled = (error: unknown) => /cancel/i.test(String((error as { errMsg?: string; message?: string })?.errMsg || (error as Error)?.message || ''))
 
 const pad = (value: number) => String(value).padStart(2, '0')
-const dayKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 const formatLogTime = (value: string) => {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
@@ -25,24 +24,23 @@ Page({
     loadError: false,
     busy: false,
     canComplete: false,
-    needsApproval: false,
+    canSettle: false,
     detailsOpen: false,
     optionalNoteOpen: false,
-    activeStepRequirement: 'direct' as CompletionRequirement,
-    activeStepId: '',
     note: '',
     images: [] as DraftImage[],
-    allStepsDone: false,
     editOpen: false,
     editTitle: '',
     editDescription: '',
     editPoints: '',
     editRequirement: 'direct' as CompletionRequirement,
     logs: [] as DisplayLog[],
-    calendarCells: [] as CalendarCell[],
   },
   async onLoad(query: Record<string, string | undefined>) { this.setData({ taskId: query.id || '' }); await this.refresh() },
-  async onShow() { if (!this.data.loading) await this.refresh(false) },
+  async onShow() {
+    hideSharing()
+    if (!this.data.loading) await this.refresh(false)
+  },
   async refresh(showLoading = true) {
     if (showLoading) this.setData({ loading: true, loadError: false })
     try {
@@ -50,32 +48,11 @@ Page({
       const task = state.tasks.find((item) => item.id === this.data.taskId || item.templateId === this.data.taskId)
       if (!task) throw new Error('待办不存在或已经删除')
       const relatedTasks = state.tasks.filter((item) => item.templateId === task.templateId)
-      const history = new Map<string, { selfCompleted: boolean; partnerCompleted: boolean }>()
-      relatedTasks.forEach((item) => {
-        item.dailyHistory.forEach((entry) => history.set(entry.date, { selfCompleted: entry.selfCompleted, partnerCompleted: entry.partnerCompleted }))
-        if (item.planType === 'daily') history.set(item.cycleKey, { selfCompleted: item.selfCompletion.completed, partnerCompleted: item.partnerCompletion.completed })
-      })
-      const today = new Date()
-      const weekDay = (today.getDay() + 6) % 7
-      const calendarCells = Array.from({ length: 35 }, (_, index) => {
-        const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 28 - weekDay + index)
-        const dateKey = dayKey(date)
-        const completed = history.get(dateKey) || { selfCompleted: false, partnerCompleted: false }
-        return { date: dateKey, day: String(date.getDate()), month: date.getDate() === 1 || index === 0 ? `${date.getMonth() + 1}月` : '', ...completed, isToday: dateKey === dayKey(today) }
-      })
       const logs = relatedTasks.flatMap((item) => item.activityLogs).filter((item, index, items) => items.findIndex((candidate) => candidate.id === item.id) === index).sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()).map((item) => ({ ...item, timeLabel: formatLogTime(item.createdAt) }))
       const canComplete = canCompleteTask(task)
-      this.setData({ task, taskId: task.id, canComplete, needsApproval: !task.bothRequired && state.activeSpaceType === 'couple' && task.approvalRequired !== false, allStepsDone: task.projectSteps.length > 0 && task.projectSteps.every((step) => step.status === 'done'), calendarCells, logs, loading: false })
+      this.setData({ task, taskId: task.id, canComplete, canSettle: canSettleTask(task), logs, loading: false })
     } catch (error) { this.setData({ loading: false, loadError: true }); showError(error) }
   },
-  selectStep(event: WechatMiniprogram.TouchEvent) {
-    const step = this.data.task.projectSteps.find((item) => item.id === String(event.currentTarget.dataset.id))
-    if (this.data.busy || !step || step.status === 'done') return
-    if (!step.assigneeIsSelf) return wx.showToast({ title: '这个环节由 TA 完成', icon: 'none' })
-    this.setData({ activeStepId: step.id, activeStepRequirement: step.completionRequirement, optionalNoteOpen: false, note: '', images: [] })
-    wx.pageScrollTo({ selector: '#step-completion', duration: 200 })
-  },
-  closeStep() { this.setData({ activeStepId: '', note: '', images: [], optionalNoteOpen: false }) },
   handleNote(event: WechatMiniprogram.CustomEvent<{ value: string }>) { this.setData({ note: event.detail.value }) },
   toggleDetails() { this.setData({ detailsOpen: !this.data.detailsOpen }) },
   toggleOptionalNote() { this.setData({ optionalNoteOpen: !this.data.optionalNoteOpen }) },
@@ -85,7 +62,7 @@ Page({
   },
   previewImage(event: WechatMiniprogram.TouchEvent) {
     const url = String(event.currentTarget.dataset.url || '')
-    if (url) wx.previewImage({ current: url, urls: [url] })
+    if (url) wx.previewImage({ showmenu: false, current: url, urls: [url] })
   },
   async chooseImage() {
     if (this.data.busy || this.data.images.length >= 3) return
@@ -95,43 +72,27 @@ Page({
   },
   async uploadLocalPaths(paths: string[], folder: string): Promise<CommunityMedia[]> {
     const uploaded: CommunityMedia[] = []
+    const prefix = isCloudEnabled() && paths.length ? await mediaPrefix() : ''
     for (const localPath of paths) {
       let fileId = localPath
       if (isCloudEnabled()) {
         const extension = localPath.match(/\.([a-zA-Z0-9]+)(?:\?|$)/)?.[1] || 'jpg'
-        fileId = (await wx.cloud.uploadFile({ cloudPath: `tasks/${folder}/${Date.now()}-${Math.random().toString(16).slice(2)}.${extension}`, filePath: localPath })).fileID
+        fileId = (await wx.cloud.uploadFile({ cloudPath: `tasks/${folder}/${prefix}${Date.now()}-${Math.random().toString(16).slice(2)}.${extension}`, filePath: localPath })).fileID
       }
       uploaded.push({ type: 'image', fileId })
     }
     return uploaded
   },
-  async addGalleryPhotos(event?: WechatMiniprogram.TouchEvent) {
+  async addGalleryPhotos() {
     if (this.data.busy) return
-    const stepId = String(event?.currentTarget.dataset.stepId || '')
     this.setData({ busy: true })
     try {
       const result = await wx.chooseMedia({ count: 3, mediaType: ['image'], sourceType: ['album', 'camera'], sizeType: ['compressed'] })
       const media = await this.uploadLocalPaths(result.tempFiles.map((file) => file.tempFilePath), 'gallery')
-      await lovePointsService.addTaskPhotos(this.data.taskId, media, stepId)
-      showSuccess(stepId ? '环节照片已添加' : '待办照片已添加')
+      await lovePointsService.addTaskPhotos(this.data.taskId, media)
+      showSuccess('待办照片已添加')
       await this.refresh(false)
     } catch (error) { if (!isCancelled(error)) showError(error) }
-    finally { this.setData({ busy: false }) }
-  },
-  async completeStep() {
-    if (this.data.busy) return
-    const step = this.data.task.projectSteps.find((item) => item.id === this.data.activeStepId)
-    if (!step) return
-    if (step.completionRequirement === 'note' && !this.data.note.trim()) return showError(new Error('请填写完成说明'))
-    if (step.completionRequirement === 'image' && !this.data.images.length) return showError(new Error('请上传照片'))
-    this.setData({ busy: true })
-    try {
-      const evidence = await uploadTaskEvidence(this.data.images)
-      await lovePointsService.completeProjectStep(this.data.taskId, step.id, this.data.note, evidence)
-      showSuccess('环节已完成，积分已到账')
-      this.closeStep()
-      await this.refresh(false)
-    } catch (error) { showError(error) }
     finally { this.setData({ busy: false }) }
   },
   async completeTask() {
@@ -143,23 +104,21 @@ Page({
     try {
       const evidence = await uploadTaskEvidence(this.data.images)
       await lovePointsService.submitTask(this.data.note.trim(), task.id, evidence)
-      showSuccess(this.data.needsApproval ? '已提交确认' : '已完成')
+      showSuccess('已完成')
       this.setData({ note: '', images: [], optionalNoteOpen: false })
       await this.refresh(false)
     } catch (error) { showError(error) }
     finally { this.setData({ busy: false }) }
   },
-  async completeProject() {
-    if (this.data.busy) return
-    const result = await wx.showModal({ title: '完成整个大计划？', content: '确认后会一次发放剩余积分，该操作只能成功一次。', confirmText: '确认完成', confirmColor: '#f65f6b' })
-    if (!result.confirm) return
+  async settleTask() {
+    if (this.data.busy || !this.data.canSettle) return
     this.setData({ busy: true })
-    try { await lovePointsService.completeProject(this.data.taskId); showSuccess('共同计划已完成'); await this.refresh(false) }
-    catch (error) { showError(error) }
+    try {
+      await lovePointsService.reviewTask(true, this.data.taskId)
+      showSuccess('积分已到账')
+      await this.refresh(false)
+    } catch (error) { showError(error) }
     finally { this.setData({ busy: false }) }
-  },
-  openTaskAction() {
-    wx.navigateTo({ url: `/pages/task/review?id=${encodeURIComponent(this.data.taskId)}` })
   },
   toggleEdit() {
     if (this.data.editOpen) return this.setData({ editOpen: false })
@@ -180,12 +139,5 @@ Page({
       await this.refresh(false)
     } catch (error) { showError(error) }
     finally { this.setData({ busy: false }) }
-  },
-  async cuePartner() {
-    const task = this.data.task
-    try {
-      await lovePointsService.cuePartner({ type: 'custom_task', title: task.title, description: task.description, resourceType: 'task', resourceId: task.id, actionPath: `/pages/task/detail?id=${task.id}`, actionText: '查看进度' })
-      showSuccess('已在消息里 @TA')
-    } catch (error) { showError(error) }
   },
 })

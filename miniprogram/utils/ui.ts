@@ -1,3 +1,7 @@
+export const hideSharing = () => {
+  if (typeof wx.hideShareMenu === 'function') wx.hideShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] })
+}
+
 export const showSuccess = (title: string) => wx.showToast({ title, icon: 'success', duration: 1800 })
 
 export const showError = (error: unknown) => {
@@ -5,9 +9,16 @@ export const showError = (error: unknown) => {
   wx.showToast({ title, icon: 'none', duration: 2400 })
 }
 
+type PageWithTabBar = WechatMiniprogram.Page.Instance<{}, {}> & {
+  getTabBar?: () => WechatMiniprogram.Component.TrivialInstance
+}
+
 export const setActiveTab = (page: WechatMiniprogram.Page.Instance<{}, {}>, selected: number) => {
-  const pageWithTabBar = page as WechatMiniprogram.Page.Instance<{}, {}> & {
-    getTabBar?: () => WechatMiniprogram.Component.TrivialInstance
-  }
-  pageWithTabBar.getTabBar?.()?.setData({ selected })
+  const pageWithTabBar = page as PageWithTabBar
+  pageWithTabBar.getTabBar?.()?.setData({ selected, visible: true })
+}
+
+export const setTabBarVisible = (page: WechatMiniprogram.Page.Instance<{}, {}>, visible: boolean) => {
+  const pageWithTabBar = page as PageWithTabBar
+  pageWithTabBar.getTabBar?.()?.setData({ visible })
 }

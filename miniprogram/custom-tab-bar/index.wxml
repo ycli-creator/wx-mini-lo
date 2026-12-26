@@ -1,4 +1,4 @@
-<view class="tabbar">
+<view wx:if="{{visible}}" class="tabbar">
   <view
     wx:for="{{tabs}}"
     wx:key="pagePath"
@@ -8,7 +8,7 @@
     hover-class="pressed"
     bind:tap="switchTab"
   >
-    <view class="icon-wrap"><lp-icon name="{{item.icon}}" size="46rpx" color="{{selected === index ? '#b72f46' : '#74645f'}}" /></view>
+    <view class="icon-wrap"><lp-icon name="{{item.icon}}" size="40rpx" color="{{selected === index ? '#b72f46' : '#74645f'}}" /></view>
     <text class="label">{{item.text}}</text>
   </view>
 </view>

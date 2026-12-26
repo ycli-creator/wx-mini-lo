@@ -1,1 +1,1 @@
-{ "navigationBarTitleText": "添加生活记录" }
+{ "navigationBarTitleText": "添加生活记录", "usingComponents": { "lp-mood-face": "/components/business/lp-mood-face/index" } }

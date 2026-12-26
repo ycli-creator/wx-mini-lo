@@ -1,1 +1,9 @@
-{ "navigationBarTitleText": "首页" }
+{
+  "navigationBarTitleText": "首页",
+  "usingComponents": {
+    "lp-meal-photo": "/components/business/lp-meal-photo/index",
+    "lp-mood-face": "/components/business/lp-mood-face/index",
+    "lp-mood-celebration": "/components/business/lp-mood-celebration/index",
+    "lp-water-slider": "/components/business/lp-water-slider/index"
+  }
+}

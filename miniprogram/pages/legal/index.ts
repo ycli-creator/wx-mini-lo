@@ -1,5 +1,3 @@
-import { COMMUNITY_POLICY_VERSION } from '../../config/env'
+import { hideSharing } from '../../utils/ui'
 
-Page({
-  data: { policyVersion: COMMUNITY_POLICY_VERSION },
-})
+Page({ onShow: hideSharing })

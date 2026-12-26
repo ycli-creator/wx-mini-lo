@@ -1,3 +1,5 @@
+import { hideSharing } from '../../utils/ui'
+
 import { uploadDiaryDrawing } from '../../services/diary-media'
 
 interface Point { x: number; y: number }
@@ -34,6 +36,7 @@ const paintStroke = (context: CanvasContext, stroke: Stroke) => {
 }
 
 Page({
+  onShow: hideSharing,
   data: {
     ready: false, busy: false, hasDrawing: false, error: '', color: '#2f2928', width: 4,
     colors: [

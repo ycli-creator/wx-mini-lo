@@ -1,6 +1,9 @@
 import { CLOUD_ENV_ID, WECHAT_APP_ID, isCloudEnabled } from './config/env'
 
 App({
+  onPageNotFound() {
+    wx.switchTab({ url: '/pages/home/index' })
+  },
   onLaunch() {
     if (isCloudEnabled() && wx.cloud) {
       // Native Mini Programs use env; the multi-platform runtime also needs

@@ -1,4 +1,4 @@
-const { cloud, db, collections, projectState, writeOperationLog } = require('../lib/shared')
+const { cloud, db, collections, projectState, writeOperationLog, assertActive } = require('../lib/shared')
 const { assert } = require('../lib/errors')
 
 const cleanText = (value, maxLength) => String(value || '').trim().slice(0, maxLength)
@@ -20,7 +20,6 @@ const checkProfileSafety = async (openid, content) => {
 
 const update = async ({ openid, payload }) => {
   const nickname = cleanText(payload.nickname, 24)
-  assert(nickname, 'PROFILE_NAME_REQUIRED', '请填写你的用户名')
 
   const allowedGenders = new Set(['female', 'male', 'other', 'private'])
   const gender = allowedGenders.has(payload.gender) ? payload.gender : 'private'
@@ -30,16 +29,20 @@ const update = async ({ openid, payload }) => {
   const region = cleanText(payload.region, 60)
   await checkProfileSafety(openid, [nickname, region, ...hobbies].join(' '))
 
-  await db.collection(collections.users).doc(openid).update({ data: {
-    nickname,
-    avatarUrl: cleanText(payload.avatarUrl, 500),
-    backgroundUrl: cleanText(payload.backgroundUrl, 500),
-    gender,
-    region,
-    hobbies,
-    profileCompleted: true,
-    updatedAt: db.serverDate(),
-  } })
+  await db.runTransaction(async transaction => {
+    const ref = transaction.collection(collections.users).doc(openid)
+    assertActive((await ref.get()).data)
+    await ref.update({ data: {
+      nickname,
+      avatarUrl: cleanText(payload.avatarUrl, 500),
+      backgroundUrl: cleanText(payload.backgroundUrl, 500),
+      gender,
+      region,
+      hobbies,
+      profileCompleted: Boolean(nickname),
+      updatedAt: db.serverDate(),
+    } })
+  })
   await writeOperationLog({ openid, action: 'profile.update', targetId: openid })
   return projectState(openid)
 }

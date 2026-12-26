@@ -2,10 +2,12 @@ import { diaryService } from '../../services/diary'
 import type { DiaryEntry } from '../../services/diary'
 import { diaryChrome, diaryYear, diaryYears, diaryToday, publishedDiaries } from '../../utils/diary-views'
 import type { DiaryCalendarMode, DiaryMonth } from '../../utils/diary-views'
-import { showError } from '../../utils/ui'
+import { showError, hideSharing } from '../../utils/ui'
+import { MOOD_FACES_BY_VALUE } from '../../utils/life-log-ui'
 
 Page({
   data: { entries: [] as DiaryEntry[], months: [] as DiaryMonth[], loading: true, loadError: false, requestId: 0,
+    moodFaces: MOOD_FACES_BY_VALUE,
     navTop: 32, navBottom: 86, year: Number(diaryToday().slice(0, 4)), years: diaryYears([]), yearIndex: 0,
     scrollTarget: '', mode: 'images' as DiaryCalendarMode, filterOpen: false,
     categoryOptions: ['全部分类'], categoryIndex: 0, favoriteOnly: false,
@@ -13,7 +15,10 @@ Page({
     week: ['日', '一', '二', '三', '四', '五', '六'],
   },
   onLoad() { this.setData(diaryChrome()) },
-  onShow() { void this.refresh() },
+  onShow() {
+    hideSharing()
+    void this.refresh()
+  },
   async refresh() {
     const requestId = this.data.requestId + 1
     this.setData({ requestId, loading: true, loadError: false })

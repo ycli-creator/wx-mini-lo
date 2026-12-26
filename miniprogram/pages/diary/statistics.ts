@@ -1,7 +1,7 @@
 import { diaryService } from '../../services/diary'
 import type { DiaryEntry } from '../../services/diary'
 import { diaryChrome, diaryStatistics, diaryToday, diaryYear, diaryYears } from '../../utils/diary-views'
-import { showError } from '../../utils/ui'
+import { showError, hideSharing } from '../../utils/ui'
 
 Page({
   data: { navTop: 32, navBottom: 86, loading: true, loadError: false, requestId: 0,
@@ -10,7 +10,10 @@ Page({
     yearMonths: [] as Array<{ label: string; count: number; width: number }>,
   },
   onLoad() { this.setData(diaryChrome()) },
-  onShow() { void this.refresh() },
+  onShow() {
+    hideSharing()
+    void this.refresh()
+  },
   async refresh() {
     const requestId = this.data.requestId + 1
     this.setData({ requestId, loading: true, loadError: false })

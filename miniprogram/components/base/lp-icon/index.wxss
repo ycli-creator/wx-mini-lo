@@ -21,3 +21,5 @@
   min-width: min(12px, 100%);
   min-height: min(12px, 100%);
 }
+
+.lp-icon__glyph--full { width: 100%; height: 100%; }

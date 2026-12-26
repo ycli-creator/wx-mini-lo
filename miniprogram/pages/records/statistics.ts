@@ -1,9 +1,10 @@
 import { healthService } from '../../services/health'
 import { lovePointsService } from '../../services/love-points'
-import { todayKey, emptyProfile, statisticsFor, MOODS, HABITS } from '../../utils/health-domain'
+import { todayKey, emptyProfile, statisticsFor, HABITS } from '../../utils/health-domain'
+import { UNIFIED_MOODS } from '../../utils/life-log-ui'
 import type { HealthStatistics } from '../../utils/health-domain'
 import { cycleStatistics, moodStatistics, habitStatistics } from '../../utils/health-views'
-import { showError } from '../../utils/ui'
+import { showError, hideSharing } from '../../utils/ui'
 
 const initial = statisticsFor({ profile: emptyProfile(), days: [] }, Number(todayKey().slice(0, 4)))
 Page({
@@ -25,7 +26,10 @@ Page({
     try { const state = await lovePointsService.getState(); this.setData({ nickname: state.profile.nickname || '我的记录', avatarUrl: state.profile.avatarUrl || '' }) }
     catch (error) { showError(error) }
   },
-  async onShow() { if (!this.data.loading) await this.refresh() },
+  async onShow() {
+    hideSharing()
+    if (!this.data.loading) await this.refresh()
+  },
   async refresh() {
     const sequence = this.data.requestSequence + 1
     this.setData({ loading: true, loadError: false, requestSequence: sequence })
@@ -64,7 +68,7 @@ Page({
       ? [...snapshot.profile.cycles].map((cycle) => ({ date: cycle.start, text: `经期开始 · ${cycle.end ? `结束于 ${cycle.end}` : '结束待确认'}` }))
       : snapshot.days.filter((day) => day.date.startsWith(`${this.data.year}-`) && (this.data.tab === 'mood' ? day.moods.some(Boolean) : day.habits.some(Boolean)))
         .map((day) => ({ date: day.date, text: this.data.tab === 'mood'
-          ? day.moods.map((count, i) => count ? `${MOODS[i]} ${count} 次` : '').filter(Boolean).join(' · ')
+          ? day.moods.map((count, i) => count ? `${UNIFIED_MOODS[i].label} ${count} 次` : '').filter(Boolean).join(' · ')
           : day.habits.map((checked, i) => checked ? HABITS[i] : '').filter(Boolean).join(' · ') }))
     this.setData({ historyRows: rows.sort((a, b) => b.date.localeCompare(a.date)) })
   },

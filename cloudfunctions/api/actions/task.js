@@ -39,7 +39,7 @@ const create = async ({ openid, payload }) => {
   const taskType = spaceType === 'couple' ? 'shared' : 'personal'
   const planType = kind === 'project' || kind === 'one_time' ? 'long_term' : payload.planType === 'weekly' ? 'weekly' : 'daily'
   const completionRequirement = ['direct', 'note', 'image'].includes(payload.completionRequirement) ? payload.completionRequirement : 'note'
-  const approvalRequired = payload.approvalRequired !== false
+  const approvalRequired = spaceType === 'couple' && payload.approvalRequired !== false
   const bothRequired = payload.assignee === 'both'
   assert(title, 'INVALID_TITLE', '请填写待办名称')
   assert(title.length <= 60 && description.length <= 200, 'TASK_TOO_LONG', '待办名称或说明超过长度限制')
@@ -50,7 +50,7 @@ const create = async ({ openid, payload }) => {
   const rawSteps = Array.isArray(payload.projectSteps) ? payload.projectSteps : []
   assert(kind !== 'project' || (rawSteps.length >= 2 && rawSteps.length <= 8), 'PROJECT_STEP_COUNT', '大计划需要设置 2–8 个环节')
   const taskId = makeId('task')
-  const partnerAssigned = payload.assignee === 'partner' || payload.assigneeOpenId === partnerId
+  const partnerAssigned = Boolean(partnerId) && (payload.assignee === 'partner' || payload.assigneeOpenId === partnerId)
   const createdAt = now()
   const projectSteps = rawSteps.map((step, index) => {
     const stepTitle = String(step?.title || '').trim()
@@ -183,9 +183,9 @@ const submit = async ({ openid, payload }) => {
       data: { status: 'pending', latestSubmissionId: submissionId, latestNote: note, evidence, rejectionReason: '', updatedAt: now() },
     })
   })
-  await writeOperationLog({ coupleId, openid, action: 'task.submit', targetId: cycle._id, detail: '提交了完成记录，等待对方确认' })
+  const approvalRequired = spaceType === 'couple' && task.approvalRequired !== false
+  await writeOperationLog({ coupleId, openid, action: 'task.submit', targetId: cycle._id, detail: approvalRequired ? '提交了完成记录，等待确认' : '已记录完成情况' })
   if (task.reviewerOpenId !== openid) await createNotification({ recipientOpenId: task.reviewerOpenId, coupleId, type: 'task', title: '待办待确认', body: `“${task.title}”已经提交完成`, actionPath: '/pages/task/index', sourceId: cycle._id })
-  const approvalRequired = task.approvalRequired !== false
   if (!approvalRequired || (spaceType === 'personal' && task.reviewerOpenId === openid)) return review({ openid, payload: { taskId: cycle._id, approved: true } })
   return projectState(openid)
 }

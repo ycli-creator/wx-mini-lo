@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
+// Historical collaboration scenarios run in their own Node test process.
+require('../lib/personal-use').personalOnly = false
 
 const fakeCloud = require('./fake-cloud')
 const sdkPath = require.resolve('wx-server-sdk')
@@ -57,6 +59,7 @@ test('two users can complete the full cloud flow with idempotent point mutations
   assert.equal(applicantHome.data.personalPoints, 0)
   assert.equal(applicantHome.data.sharedPoints, 580)
   assert.equal(applicantHome.data.tasks.length, 1)
+  assert.equal(applicantHome.data.tasks[0].approvalRequired, true)
   assert.equal(applicantHome.data.documentGroups.length, 1)
   assert.equal(applicantHome.data.documents.length, 1)
   const firstCoupleId = fakeCloud.dump('users').find((item) => item._id === creator).coupleId
@@ -98,9 +101,11 @@ test('two users can complete the full cloud flow with idempotent point mutations
   fakeCloud.failNextAdd('operation_logs')
   const logFailureSafeTask = await call(applicant, 'task.create', {
     title: '日志失败不影响任务', description: '验证辅助日志失败不伪装业务失败', points: 10, taskType: 'personal', assignee: 'self',
+    approvalRequired: false,
   })
   assert.equal(logFailureSafeTask.ok, true)
-  assert.equal(logFailureSafeTask.data.tasks.some((item) => item.title === '日志失败不影响任务'), true)
+  const directTask = logFailureSafeTask.data.tasks.find((item) => item.title === '日志失败不影响任务')
+  assert.ok(directTask)
 
   const outsiderCreator = 'user-c'
   const outsiderApplicant = 'user-d'
@@ -137,6 +142,7 @@ test('two users can complete the full cloud flow with idempotent point mutations
   const sharedLedgerId = afterApproval.data.ledger.find((item) => item.title === '一起完成晚餐').id
   const creatorAfterSharedApproval = await call(creator, 'home.summary')
   assert.equal(creatorAfterSharedApproval.data.ledger.some((item) => item.id === sharedLedgerId), true)
+  assert.equal(creatorAfterSharedApproval.data.tasks.find((item) => item.id === directTask.id).approvalRequired, false)
 
   await call(creator, 'task.review', { taskId: seedTaskId, approved: true })
   const afterDuplicateApproval = await call(applicant, 'home.summary')
@@ -220,7 +226,8 @@ test('two users can complete the full cloud flow with idempotent point mutations
   await call(applicant, 'reward.redeem', { rewardId: movieReward.id, idempotencyKey: 'redeem-movie-002' })
   const afterDuplicateRedeem = await call(applicant, 'home.summary')
   assert.equal(afterDuplicateRedeem.data.sharedPoints, 675)
-  assert.equal(fakeCloud.dump('redemptions').filter((item) => item.rewardId === movieReward.id).length, 1)
+  const movieRedemptions = fakeCloud.dump('redemptions').filter((item) => item.rewardId === movieReward.id)
+  assert.equal(movieRedemptions.length, 1)
   assert.equal(fakeCloud.dump('point_ledgers').filter((item) => item.sourceType === 'reward_redemption').length, 1)
 
   const refundRequested = await call(applicant, 'reward.refund.request')
@@ -233,6 +240,10 @@ test('two users can complete the full cloud flow with idempotent point mutations
   assert.equal(declinedRecord.refundStatus, 'rejected')
   assert.equal(declinedRecord.status, 'active')
   assert.equal(afterRejection.sharedPoints, 675)
+  const rejectionLogs = fakeCloud.dump('operation_logs').filter((log) =>
+    log.action === 'reward.refund.review.reject' && log.targetId === movieRedemptions[0]._id)
+  assert.equal(rejectionLogs.length, 1)
+  assert.equal(rejectionLogs[0].actorOpenId, creator)
   assert.equal(fakeCloud.dump('point_ledgers').filter(item => item.sourceType === 'reward_refund').length, 0)
   assert.equal((await call(applicant, 'reward.refund.request', { rewardId: movieReward.id })).data.refundStatus, 'requested')
   const refundApproved = await call(creator, 'reward.refund.review', { approved: true })

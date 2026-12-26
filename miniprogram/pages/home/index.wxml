@@ -2,74 +2,296 @@
 <view class="screen with-tabbar home-screen ui-trial">
   <view class="home-heading">
     <text class="ui-title">首页</text>
-    <button class="ui-control ui-icon-button notification-button" bindtap="openMessages" hover-class="ui-press" hover-start-time="20" aria-label="{{unread ? '消息，有未读消息' : '消息'}}">
-      <lp-icon name="line-bell" size="46rpx" color="#403631" />
-      <view wx:if="{{unread > 0}}" class="notification-dot"></view>
-    </button>
   </view>
+
   <lp-page-state wx:if="{{loading || loadError}}" loading="{{loading}}" loading-text="加载中…" error-text="加载失败，请重试" bind:retry="refresh" />
+
   <block wx:else>
     <view class="memory-banner {{state.profile.backgroundUrl ? 'has-photo' : ''}}">
       <image wx:if="{{state.profile.backgroundUrl}}" class="banner-image" src="{{state.profile.backgroundUrl}}" mode="aspectFill" />
       <view wx:if="{{state.profile.backgroundUrl}}" class="banner-shade"></view>
+      <view wx:else class="banner-emblem" aria-hidden="true"></view>
       <view class="banner-content">
-        <text class="banner-space">{{state.activeSpaceType === 'couple' ? state.profile.nickname + ' · ' + state.partnerProfile.nickname : state.profile.nickname}}</text>
-        <text class="banner-title">{{state.activeSpaceType === 'couple' ? (relationshipDays ? '相伴 ' + relationshipDays + ' 天' : '情侣空间') : '个人空间'}}</text>
+        <text wx:if="{{state.profile.nickname}}" class="banner-space">{{state.profile.nickname}}</text>
+        <text class="banner-title">个人空间</text>
       </view>
     </view>
 
-    <view class="ui-group home-shortcuts">
-      <button class="ui-control home-row diary-entry" bindtap="openDiary" hover-class="ui-press" hover-start-time="20">
-        <lp-icon name="line-book" size="46rpx" color="#b72f46" />
-        <text class="home-row-title">日记</text>
-        <lp-icon name="line-right" size="32rpx" color="#81716a" />
+    <view class="ui-group home-dock">
+      <button class="ui-control dock-card" bindtap="openPoints" hover-class="ui-press" hover-start-time="20">
+        <lp-icon name="line-wallet" size="36rpx" color="#493d38" />
+        <text class="dock-value ui-number">{{state.personalPoints}}</text>
+        <text class="dock-label">积分</text>
       </button>
-      <view class="tool-grid">
-        <button class="ui-control tool-item" bindtap="openPoints" hover-class="ui-press" hover-start-time="20">
-          <lp-icon name="line-wallet" size="46rpx" color="#493d38" />
-          <text>积分</text>
-          <text class="tool-value ui-number">{{state.activeSpaceType === 'couple' ? state.sharedPoints : state.personalPoints}}</text>
-        </button>
-        <button class="ui-control tool-item" bindtap="openRewards" hover-class="ui-press" hover-start-time="20">
-          <lp-icon name="line-heart" size="46rpx" color="#493d38" />
-          <text>心愿</text><text class="tool-value ui-number">{{state.rewards.length}} 个</text>
-        </button>
-        <button class="ui-control tool-item" bindtap="openDocuments" hover-class="ui-press" hover-start-time="20">
-          <lp-icon name="line-file" size="46rpx" color="#493d38" />
-          <text>文档</text><text class="tool-value ui-number">{{state.documents.length}} 个</text>
-        </button>
-        <button class="ui-control tool-item" bindtap="openCalendar" hover-class="ui-press" hover-start-time="20">
-          <lp-icon name="line-calendar" size="46rpx" color="#493d38" />
+      <button class="ui-control dock-card" bindtap="openRewards" hover-class="ui-press" hover-start-time="20">
+        <lp-icon name="line-heart" size="36rpx" color="#493d38" />
+        <text class="dock-value ui-number">{{state.rewards.length}} 个</text>
+        <text class="dock-label">心愿</text>
+      </button>
+      <button class="ui-control dock-card" bindtap="openDocuments" hover-class="ui-press" hover-start-time="20">
+        <lp-icon name="line-file" size="36rpx" color="#493d38" />
+        <text class="dock-value ui-number">{{state.documents.length}} 个</text>
+        <text class="dock-label">文档</text>
+      </button>
+      <button class="ui-control dock-card {{diaryCount === 0 ? 'is-empty-diary' : ''}}" bindtap="openDiary" hover-class="ui-press" hover-start-time="20">
+        <lp-icon name="line-book" size="36rpx" color="#493d38" />
+        <text class="dock-value ui-number">{{diaryCount > 0 ? diaryCount + ' 篇' : '写一篇'}}</text>
+        <text class="dock-label">日记</text>
+      </button>
+    </view>
+
+    <view class="home-section-heading today-heading">
+      <text class="section-title">今日记录</text>
+      <view class="today-actions">
+        <button class="ui-control calendar-pill" bindtap="openCalendar" hover-class="ui-press" hover-start-time="20">
+          <lp-icon name="line-calendar" size="26rpx" color="#493d38" />
           <text>日历</text>
         </button>
+        <button class="ui-control section-link" bindtap="openPeriodMore" hover-class="ui-press-text">更多 <lp-icon name="line-right" size="24rpx" color="#b72f46" /></button>
+      </view>
+    </view>
+
+    <view class="ui-group today-log-card">
+      <view class="log-strip mood-strip">
+        <text class="strip-label">心情</text>
+        <view class="mood-picker-row {{todayMoodIdx >= 0 ? 'has-selection' : ''}}">
+          <button
+            wx:for="{{moodItems}}"
+            wx:key="value"
+            class="ui-control mood-pill {{todayMoodIdx === item.index ? 'is-active' : ''}}"
+            style="--mood-color:{{item.color}};--mood-soft:{{item.softBg}};"
+            data-index="{{item.index}}"
+            bindtap="pickTodayMood"
+            hover-class="ui-press"
+            hover-start-time="20"
+            aria-pressed="{{todayMoodIdx === item.index}}"
+            aria-label="今日心情 {{item.label}}{{todayMoodIdx === item.index ? '，已选' : ''}}"
+          >
+            <lp-mood-face mood="{{item}}" size="56rpx" />
+          </button>
+        </view>
+      </view>
+
+      <view class="log-strip diet-strip">
+        <text class="strip-label">饮食</text>
+        <view class="diet-controls">
+          <view class="meal-row">
+            <button
+              wx:for="{{mealItems}}"
+              wx:key="slot"
+              class="ui-control meal-chip is-slot-{{item.slot}} {{item.checked ? 'is-checked' : ''}}"
+              style="{{item.checked ? 'background:' + item.softBg + ';color:' + item.iconColor : ''}}"
+              data-slot="{{item.slot}}"
+              bindtap="tapMeal"
+              hover-class="ui-press"
+              hover-start-time="20"
+              aria-label="{{item.label}}{{item.checked ? '，已记录' : ''}}"
+            >
+              <lp-icon class="meal-chip-icon" name="{{item.icon}}" size="26rpx" color="{{item.checked ? item.iconColor : '#8c7e78'}}" full-size="{{true}}" />
+              <text class="meal-chip-label">{{item.shortLabel}}</text>
+              <view wx:if="{{item.hasPhoto}}" class="meal-photo-dot" style="background: {{item.iconColor}};"></view>
+            </button>
+          </view>
+          <button class="ui-control water-trigger {{waterMl > 0 ? 'has-water' : ''}} {{waterPercent >= 100 ? 'is-full' : ''}}" bindtap="openWaterSheet" hover-class="ui-press" hover-start-time="20" aria-label="今日饮水 {{waterMl}} 毫升，点击调节">
+            <view class="water-top">
+              <lp-icon name="line-water" size="24rpx" color="{{waterMl > 0 ? '#3f87a0' : '#968780'}}" />
+              <text class="water-num ui-number">{{waterMl > 0 ? waterMl + 'ml' : '饮水'}}</text>
+            </view>
+            <view class="water-track">
+              <view class="water-fill" style="width: {{waterPercent}}%;"></view>
+            </view>
+            <view wx:if="{{waterPercent >= 100}}" class="water-goal-badge">
+              <lp-icon name="line-sparkles" size="18rpx" color="#d98a2b" full-size="{{true}}" />
+            </view>
+          </button>
+        </view>
+      </view>
+
+      <view class="log-strip workout-strip">
+        <text class="strip-label">锻炼</text>
+        <view class="workout-row">
+          <button
+            wx:for="{{quickWorkouts}}"
+            wx:key="type"
+            class="ui-control workout-chip is-type-{{item.type}} {{item.active ? 'is-active' : ''}}"
+            style="{{item.active ? 'background:' + item.softBg + ';color:' + item.iconColor : ''}}"
+            data-type="{{item.type}}"
+            bindtap="openWorkoutSheet"
+            hover-class="ui-press"
+            hover-start-time="20"
+            aria-label="锻炼 {{item.label}}{{item.active ? '，已记录' : ''}}"
+          >
+            <lp-icon class="workout-chip-icon" name="{{item.icon}}" size="24rpx" color="{{item.active ? item.iconColor : '#8c7e78'}}" full-size="{{true}}" />
+            <text class="workout-chip-label">{{item.label}}</text>
+          </button>
+          <button
+            class="ui-control workout-more {{extraWorkoutActive ? 'is-active is-type-' + extraWorkoutType : ''}}"
+            style="{{extraWorkoutActive ? 'background:' + extraWorkoutBg + ';color:' + extraWorkoutIconColor : ''}}"
+            data-type=""
+            bindtap="openWorkoutSheet"
+            hover-class="ui-press"
+            hover-start-time="20"
+            aria-label="更多锻炼类型"
+          >
+            <block wx:if="{{extraWorkoutLabel}}">
+              <lp-icon class="workout-chip-icon" name="{{extraWorkoutIcon}}" size="24rpx" color="{{extraWorkoutIconColor}}" full-size="{{true}}" />
+              <text class="workout-chip-label">{{extraWorkoutLabel}}</text>
+            </block>
+            <lp-icon wx:else name="line-more" size="30rpx" color="#8c7e78" />
+          </button>
+        </view>
       </view>
     </view>
 
     <view class="home-section-heading">
       <text class="section-title">{{taskSectionTitle}}</text>
-      <button class="ui-control section-link" bindtap="openTaskList" hover-class="ui-press-text">全部待办 <lp-icon name="line-right" size="32rpx" color="#b72f46" /></button>
+      <button class="ui-control section-link" bindtap="openTaskList" hover-class="ui-press-text">全部待办 <lp-icon name="line-right" size="24rpx" color="#b72f46" /></button>
     </view>
     <view class="ui-group home-activity">
       <button wx:if="{{hasTask}}" class="ui-control home-row task-preview" bindtap="openTask" hover-class="ui-press" hover-start-time="20" aria-label="{{task.title}}，{{taskStatusLabel}}，奖励 {{task.points}} 积分">
-        <lp-icon name="{{task.status === 'done' ? 'line-check' : task.status === 'pending' ? 'line-clock' : 'line-clipboard'}}" size="38rpx" color="{{task.status === 'done' ? '#506f2c' : '#b72f46'}}" />
-        <view class="task-preview-copy">
-          <text class="home-row-title">{{task.title}}</text>
-          <view class="task-preview-meta"><text>+{{task.points}} 积分{{task.bothRequired ? '/人' : ''}}</text><text wx:if="{{task.kind === 'project'}}">{{task.progressPercent || 0}}%</text></view>
-          <view wx:if="{{task.bothRequired}}" class="task-members"><text>我 · {{task.selfCompletion.completed ? '已完成' : '待完成'}}</text><text>TA · {{task.partnerCompletion.completed ? '已完成' : '待完成'}}</text></view>
+        <view class="row-icon-badge {{task.status === 'done' ? 'is-done' : ''}}">
+          <lp-icon name="{{task.status === 'done' ? 'line-check' : task.status === 'pending' ? 'line-clock' : 'line-clipboard'}}" size="34rpx" color="{{task.status === 'done' ? '#506f2c' : '#b72f46'}}" />
         </view>
-        <text wx:if="{{task.status !== 'todo'}}" class="task-preview-status {{task.status === 'done' ? 'is-done' : ''}}">{{taskStatusLabel}}</text>
-        <lp-icon name="line-right" size="32rpx" color="#81716a" />
+        <view class="task-preview-copy">
+          <view class="task-preview-head">
+            <text class="home-row-title">{{task.title}}</text>
+            <text class="task-points-badge ui-number">+{{task.points}} 积分</text>
+          </view>
+          <view wx:if="{{task.kind === 'project' || task.status !== 'todo'}}" class="task-members">
+            <text wx:if="{{task.kind === 'project'}}" class="member-pill ui-number">进度 {{task.progressPercent || 0}}%</text>
+            <text wx:if="{{task.status !== 'todo'}}" class="member-pill {{task.status === 'done' ? 'is-done' : ''}}">{{taskStatusLabel}}</text>
+          </view>
+        </view>
+        <lp-icon name="line-right" size="26rpx" color="#a59790" />
       </button>
       <view wx:else class="home-row empty-task"><text>暂无待处理事项</text></view>
-      <button wx:if="{{state.activeSpaceType === 'couple'}}" class="ui-control home-row heat-strip" bindtap="openHeat" hover-class="ui-press" hover-start-time="20">
-        <lp-icon name="line-heart" size="46rpx" color="#b72f46" />
-        <text class="home-row-title">情侣热力</text>
-        <text class="heat-count ui-number">{{state.heat.completedCount}}/5</text><text class="heat-number ui-number">+{{state.heat.todayHeat}}</text>
-        <lp-icon name="line-right" size="32rpx" color="#81716a" />
-      </button>
       <button wx:if="{{rewardNeedsAction}}" class="ui-control home-row action-notice" bindtap="openRewards" hover-class="ui-press" hover-start-time="20">
-        <lp-icon name="line-gift" size="46rpx" color="#b72f46" /><text class="home-row-title">{{rewardHint}}</text><lp-icon name="line-right" size="32rpx" color="#81716a" />
+        <view class="row-icon-badge">
+          <lp-icon name="line-gift" size="34rpx" color="#b72f46" />
+        </view>
+        <text class="home-row-title">{{rewardHint}}</text>
+        <lp-icon name="line-right" size="26rpx" color="#a59790" />
       </button>
     </view>
+
   </block>
+
+  <view wx:if="{{mealToastVisible}}" class="meal-toast">
+    <view class="meal-toast-copy">
+      <view class="meal-toast-dot" style="background: {{mealToastColor}};"></view>
+      <text class="meal-toast-text">已记录{{mealToastLabel}}</text>
+    </view>
+    <button class="ui-control meal-toast-action" bindtap="addToastMealPhoto" hover-class="ui-press-text">
+      <lp-icon name="line-camera" size="28rpx" color="#fff" />
+      <text>添加图片</text>
+    </button>
+  </view>
+
+  <view wx:if="{{waterSheetOpen}}" class="sheet-backdrop" bindtap="closeSheets">
+    <view class="log-sheet" catchtap="noop">
+      <view class="sheet-handle" aria-hidden="true"></view>
+      <view class="sheet-header">
+        <text class="sheet-title">今日饮水</text>
+        <button class="ui-control sheet-close" bindtap="closeSheets">完成</button>
+      </view>
+      <view class="water-hero">
+        <view class="water-orb-shell">
+          <view class="water-orb {{waterDraftPercent >= 100 ? 'is-full' : ''}}">
+            <view class="water-orb-fill" style="height: {{waterDraftPercent}}%;"></view>
+            <text class="water-orb-pct ui-number {{waterDraftPercent >= 52 ? 'on-fill' : ''}}">{{waterDraftPercent}}%</text>
+          </view>
+          <view wx:if="{{waterDraftPercent >= 100}}" class="water-orb-spark">
+            <lp-icon name="line-sparkles" size="22rpx" color="#d98a2b" full-size="{{true}}" />
+          </view>
+        </view>
+        <view class="water-hero-meta">
+          <view class="water-hero-value">
+            <text class="water-big ui-number">{{waterDraftMl}}</text>
+            <text class="water-unit ui-number"> / 2000 ml</text>
+          </view>
+          <text class="water-status ui-number">{{waterDraftMl >= 2000 ? '今日饮水已达标' : '还差 ' + (2000 - waterDraftMl) + ' ml'}}</text>
+        </view>
+      </view>
+      <view class="water-slider-wrap">
+        <lp-water-slider
+          value="{{waterDraftMl}}"
+          min="{{0}}"
+          max="{{2000}}"
+          step="{{50}}"
+          bind:changing="onWaterChanging"
+          bind:change="onWaterChanged"
+        />
+      </view>
+      <view class="water-quick-row">
+        <button class="ui-control quick-cup" data-delta="200" bindtap="adjustWater" hover-class="ui-press">+200ml</button>
+        <button class="ui-control quick-cup" data-delta="350" bindtap="adjustWater" hover-class="ui-press">+350ml</button>
+        <button class="ui-control quick-cup" data-delta="500" bindtap="adjustWater" hover-class="ui-press">+500ml</button>
+        <button class="ui-control quick-cup is-reset" data-delta="-2000" bindtap="adjustWater" hover-class="ui-press">清零</button>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{workoutSheetOpen}}" class="sheet-backdrop" bindtap="closeSheets">
+    <view class="log-sheet" catchtap="noop">
+      <view class="sheet-handle" aria-hidden="true"></view>
+      <view class="sheet-header">
+        <text class="sheet-title">今日锻炼</text>
+        <button class="ui-control sheet-close" bindtap="closeSheets">关闭</button>
+      </view>
+      <view class="workout-grid">
+        <button
+          wx:for="{{allWorkouts}}"
+          wx:key="type"
+          class="ui-control workout-tile is-type-{{item.type}} {{workoutDraftType === item.type ? 'is-selected' : ''}}"
+          style="{{workoutDraftType === item.type ? 'background:' + item.softBg + ';color:' + item.iconColor : ''}}"
+          data-type="{{item.type}}"
+          bindtap="selectWorkoutDraft"
+          hover-class="ui-press"
+        >
+          <lp-icon class="workout-tile-icon" name="{{item.icon}}" size="40rpx" color="{{workoutDraftType === item.type ? item.iconColor : '#8c7e78'}}" full-size="{{true}}" />
+          <text class="workout-tile-label">{{item.label}}</text>
+        </button>
+      </view>
+      <view wx:if="{{workoutDraftType && workoutDraftType !== 'rest'}}" class="duration-block">
+        <text class="duration-label">时长</text>
+        <view class="duration-row">
+          <button
+            wx:for="{{workoutDurations}}"
+            wx:key="*this"
+            class="ui-control duration-pill {{workoutDraftDuration === item ? 'is-selected' : ''}}"
+            data-min="{{item}}"
+            bindtap="selectWorkoutDuration"
+            hover-class="ui-press"
+          >
+            <text class="ui-number">{{item}}分</text>
+          </button>
+        </view>
+      </view>
+      <view class="sheet-footer">
+        <button wx:if="{{todayWorkout}}" class="ui-control sheet-clear" bindtap="clearTodayWorkout" hover-class="ui-press-text">清除记录</button>
+        <button class="ui-control ui-primary sheet-confirm" bindtap="confirmWorkout" hover-class="ui-primary-pressed">记录今天</button>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{mealSheetOpen}}" class="sheet-backdrop" bindtap="closeSheets">
+    <view class="log-sheet" catchtap="noop">
+      <view class="sheet-handle" aria-hidden="true"></view>
+      <view class="sheet-header">
+        <text class="sheet-title">{{mealSheetLabel}}</text>
+        <button class="ui-control sheet-close" bindtap="closeSheets">关闭</button>
+      </view>
+      <view wx:if="{{mealSheetHasPhoto}}" class="meal-photo-preview-wrap">
+        <lp-meal-photo class="meal-photo-preview" src="{{mealSheetPhoto}}" label="{{mealSheetLabel}}照片" bind:preview="previewSheetMealPhoto" />
+      </view>
+      <view class="sheet-footer">
+        <button class="ui-control sheet-clear" bindtap="uncheckSheetMeal" hover-class="ui-press-text">取消打卡</button>
+        <button class="ui-control ui-primary sheet-confirm" bindtap="pickSheetMealPhoto" hover-class="ui-primary-pressed">
+          <lp-icon name="line-camera" size="30rpx" color="#ffffff" />
+          <text>{{mealSheetHasPhoto ? '更换图片' : '添加图片'}}</text>
+        </button>
+      </view>
+    </view>
+  </view>
 </view>
+<lp-mood-celebration visible="{{!!moodCelebration}}" celebration="{{moodCelebration}}" bind:close="closeMoodCelebration" />

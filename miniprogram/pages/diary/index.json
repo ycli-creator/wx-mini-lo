@@ -1,1 +1,1 @@
-{ "navigationBarTitleText": "日记记录", "enablePullDownRefresh": true }
+{ "navigationBarTitleText": "日记记录", "enablePullDownRefresh": true, "usingComponents": { "lp-diary-photo": "/components/business/lp-diary-photo/index", "lp-mood-face": "/components/business/lp-mood-face/index" } }

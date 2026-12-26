@@ -1,20 +1,22 @@
 import { diaryService } from '../../services/diary'
 import type { DiaryEntry } from '../../services/diary'
-import { showError } from '../../utils/ui'
+import { showError, hideSharing } from '../../utils/ui'
 import { isCloudEnabled } from '../../config/env'
 import { diaryChrome, diaryFeed, diaryMemories, diaryStatistics, diaryToday } from '../../utils/diary-views'
 import type { DiaryMemory } from '../../utils/diary-views'
+import { MOOD_FACES_BY_VALUE } from '../../utils/life-log-ui'
 
 const dateString = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 Page({
   data: {
+    moodFaces: MOOD_FACES_BY_VALUE,
     entries: [] as DiaryEntry[], visible: [] as ReturnType<typeof diaryFeed>,
     loading: true, loadError: false, query: '', category: '', tag: '', categories: [] as string[], tags: [] as string[],
     mode: 'all', calendarOpen: false, month: dateString(new Date()).slice(0, 7), selectedDate: '',
     days: [] as Array<{ date: string; day: number; inMonth: boolean; count: number }>,
     total: 0, wordCount: 0, requestId: 0, categoryOptions: ['全部分类'], tagOptions: ['全部标签'],
     navTop: 32, navBottom: 86, titleDate: '', drawerOpen: false, moreOpen: false, searchOpen: false, filtersOpen: false,
-    monthFilter: '', modeLabel: '', streak: 0, memories: [] as DiaryMemory[], memoryVisible: true,
+    monthFilter: '', modeLabel: '', streak: 0, memories: [] as DiaryMemory[], memoryCount: 0, memoryVisible: true,
     storageLabel: isCloudEnabled() ? '已同步' : '仅本机',
     memoryPickerOpen: false, memoryDates: [] as string[],
   },
@@ -26,7 +28,10 @@ Page({
     if (query.category) this.setData({ category: query.category })
     this.updateHeading()
   },
-  onShow() { void this.refresh() },
+  onShow() {
+    hideSharing()
+    void this.refresh()
+  },
   async onPullDownRefresh() { await this.refresh(); wx.stopPullDownRefresh() },
   async refresh() {
     const requestId = this.data.requestId + 1
@@ -37,7 +42,8 @@ Page({
       const stats = diaryStatistics(entries)
       const old = new Map(this.data.memories.map((memory) => [memory.id, memory]))
       const memories = diaryMemories(entries).map((memory) => ({ ...memory, revealed: old.get(memory.id)?.date === memory.date && old.get(memory.id)?.revealed === true }))
-      this.setData({ entries, loading: false, total: stats.total, wordCount: stats.wordCount, streak: stats.streak, memories })
+      const memoryCount = memories.filter((memory) => !memory.empty).length
+      this.setData({ entries, loading: false, total: stats.total, wordCount: stats.wordCount, streak: stats.streak, memories, memoryCount })
       this.filter()
     } catch (error) { if (this.data.requestId === requestId) this.setData({ loading: false, loadError: true }); showError(error) }
   },

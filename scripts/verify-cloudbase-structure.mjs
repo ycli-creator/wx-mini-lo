@@ -59,11 +59,10 @@ if (JSON.stringify(actualCollectionNames) !== JSON.stringify(expectedCollectionN
   process.exit(1)
 }
 
+const systemIndexNames = new Set(['_id_', '_openid_1'])
 let verifiedIndexCount = 0
 
 for (const collection of schema.collections) {
-  if (!collection.indexes?.length) continue
-
   const indexResult = invoke([
     'cloud_db_read_struct',
     ...commonArgs,
@@ -71,10 +70,8 @@ for (const collection of schema.collections) {
     '--collection-name', collection.name,
   ])
 
-  const actualCustomIndexes = indexResult.indexes
-    .filter((index) => !index.Name.startsWith('_'))
-    .sort((left, right) => left.Name.localeCompare(right.Name))
-  const expectedIndexes = [...collection.indexes].sort((left, right) => left.name.localeCompare(right.name))
+  const actualCustomIndexes = indexResult.indexes.filter((index) => !systemIndexNames.has(index.Name))
+  const expectedIndexes = collection.indexes ?? []
 
   if (actualCustomIndexes.length !== expectedIndexes.length) {
     console.error(`${collection.name} 自定义索引数量不一致：期望 ${expectedIndexes.length}，实际 ${actualCustomIndexes.length}`)

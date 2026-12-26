@@ -1,7 +1,7 @@
 import { MAIN_TABS as tabs } from '../utils/navigation'
 
 Component({
-  data: { selected: 0, tabs },
+  data: { selected: 0, visible: true, tabs },
   methods: {
     switchTab(event: WechatMiniprogram.TouchEvent) {
       const index = Number(event.currentTarget.dataset.index)

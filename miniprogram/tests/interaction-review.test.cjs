@@ -33,51 +33,55 @@ function page(file) {
   }
 }
 async function run() {
-  updateState(draft => { draft.bound = true; draft.activeSpaceType = 'couple'; draft.sharedPoints = 1000 })
-  const reward = (await service.getState()).rewards.find(item => item.pointsType === 'shared')
+  updateState(draft => { draft.personalPoints = 1000 })
+  const saved = await service.createReward({ name: '看场电影', description: '', pointsType: 'personal', cost: 80 })
+  const reward = saved.rewards.find(item => item.id === saved.selectedRewardId)
   await service.redeemReward(reward.id)
   await service.requestRefund(reward.id)
   await service.reviewRefund(false, reward.id)
   const declined = await service.getState()
   assert.equal(declined.redemptions.find(item => item.rewardId === reward.id).refundStatus, 'rejected')
-  assert.equal(declined.sharedPoints, 1000 - reward.cost)
-  assert.equal(rewardsForFilter(declined, 'purchased').find(item => item.id === reward.id).statusLabel, '退款未通过')
+  assert.equal(declined.personalPoints, 1000 - reward.cost)
+  assert.equal(rewardsForFilter(declined, 'purchased').find(item => item.id === reward.id).statusLabel, '已兑换')
   assert.ok(!rewardsForFilter(declined, 'refund').some(item => item.id === reward.id))
   await assert.rejects(service.reviewRefund(false, reward.id))
   await service.requestRefund(reward.id)
-  assert.equal(rewardsForFilter(await service.getState(), 'refund')[0].statusLabel, '退款中')
-  assert.equal((await service.approveRefund(reward.id)).sharedPoints, 1000)
+  assert.equal(rewardsForFilter(await service.getState(), 'refund')[0].statusLabel, '积分待退回')
+  assert.equal((await service.approveRefund(reward.id)).personalPoints, 1000)
+
+  await service.redeemReward(reward.id)
+  const redemption = page('reward/redemption')
+  redemption.onLoad({ id: reward.id })
+  await redemption.refresh()
+  assert.equal(redemption.data.canRefund, true)
+  const approveRefund = service.approveRefund
+  service.approveRefund = async () => { throw Error('offline') }
+  await redemption.refund()
+  assert.equal(redemption.data.redemption.refundStatus, 'requested')
+  assert.equal(redemption.data.canRefund, true)
+  assert.equal((await service.getState()).personalPoints, 1000 - reward.cost)
+  service.approveRefund = approveRefund
+  await redemption.refund()
+  await redemption.refund()
+  assert.equal(redemption.data.redemption.refundStatus, 'approved')
+  assert.equal(redemption.data.canRefund, false)
+  assert.equal((await service.getState()).personalPoints, 1000)
 
   updateState(draft => { draft.profile.nickname = '小满'; draft.relationshipStartedAt = '2026-01-01' })
   const profile = page('profile/index')
   await profile.refresh()
   assert.equal(profile.data.loadError, false)
   assert.ok(profile.data.achievements.length > 0)
-  assert.equal(profile.data.unlockedCount, profile.data.achievements.filter(item => item.unlocked).length)
-  profile.switchSection({ currentTarget: { dataset: { tab: 'achievements' } } })
-  assert.equal(profile.data.activeTab, 'achievements')
+  assert.ok(profile.data.achievements.every(item => item.category === 'task'))
   profile.openDocuments()
   assert.equal(opened.at(-1), '/pages/documents/index')
 
   const settings = page('settings/index')
-  await settings.refresh()
-  const toggle = (key, value) => settings.changePrivacy({ currentTarget: { dataset: { key } }, detail: { value } })
-  await toggle('searchableByCode', true)
-  await toggle('privateMode', true)
-  const save = service.updateProfilePrivacy
-  let writes = 0
-  service.updateProfilePrivacy = async value => { writes++; return save(value) }
-  await toggle('searchableByCode', true)
-  assert.equal(writes, 0)
-  assert.equal(settings.data.state.profile.privacy.searchableByCode, false)
-  await toggle('privateMode', false)
-  assert.equal(settings.data.state.profile.privacy.searchableByCode, false)
-  await toggle('searchableByCode', true)
-  assert.equal(settings.data.state.profile.privacy.searchableByCode, true)
-  service.updateProfilePrivacy = async () => { throw Error('offline') }
-  await toggle('privateMode', true)
-  assert.equal(settings.data.state.profile.privacy.privateMode, false)
-  assert.equal(settings.data.state.profile.privacy.searchableByCode, true)
+  assert.equal(settings.changePrivacy, undefined)
+  assert.equal(settings.changeCalendarShare, undefined)
+  await assert.rejects(service.updateProfilePrivacy({ searchableByCode: true }), /仅支持个人使用/)
+  settings.openPolicies()
+  assert.equal(opened.at(-1), '/pages/legal/index')
 
   const state = createInitialState()
   const base = { ...state.tasks[0], planType: 'daily', isCurrentCycle: true, assigneeIsSelf: true, approvalRequired: false, bothRequired: false, completionRequirement: 'direct' }
@@ -148,12 +152,6 @@ async function run() {
   assert.equal(tasks.data.expandedTaskId, 'photo')
   assert.equal(tasks.data.busy, false)
 
-  const chat = page('chat/index')
-  chat.openChat()
-  assert.equal(opened.at(-1), '/pages/invite/create')
-  chat.setData({ bound: true })
-  chat.openChat()
-  assert.equal(opened.at(-1), '/pages/chat/thread')
   const calendar = page('records/index')
   calendar.setData({ selectedDate: '2026-11-23' })
   calendar.addRecord()
@@ -163,30 +161,6 @@ async function run() {
   assert.equal(editor.data.date, '2026-11-23')
   assert.equal(editor.data.type, 'event')
 
-  const community = page('community/index')
-  community.setData({ posts: [
-    { id: 'owned', authorIsSelf: true, canDelete: true },
-    { id: 'shared', authorIsSelf: false, canDelete: true },
-    { id: 'readonly', authorIsSelf: false, canDelete: false },
-  ] })
-  const menus = []
-  wx.showActionSheet = async ({ itemList }) => { menus.push(itemList); return { tapIndex: 0 } }
-  await community.postMenu(tap('readonly'))
-  assert.equal(menus.length, 0)
-  await community.postMenu(tap('owned'))
-  assert.deepEqual(menus.at(-1), ['编辑', '删除'])
-  assert.equal(opened.at(-1), '/pages/community/create?id=owned')
-  const deleted = []
-  service.deleteCommunityPost = async id => { deleted.push(id) }
-  community.refresh = async () => {}
-  wx.showModal = async () => ({ confirm: false })
-  await community.postMenu(tap('shared'))
-  assert.deepEqual(menus.at(-1), ['删除'])
-  assert.deepEqual(deleted, [])
-  wx.showModal = async () => ({ confirm: true })
-  await community.postMenu(tap('shared'))
-  assert.deepEqual(deleted, ['shared'])
-  assert.equal(community.data.busyPostId, '')
-  console.log('退款拒绝与重申、隐私联动与回滚、待办双触区与提交分支、邀请与日期入口、日常的操作权限与删除确认验证通过')
+  console.log('个人心愿退回积分与失败重试、个人设置、待办双触区与提交分支、日期入口验证通过')
 }
 run().catch(error => { console.error(error); process.exitCode = 1 })

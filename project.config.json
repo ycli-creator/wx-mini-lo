@@ -4,12 +4,13 @@
   "cloudfunctionRoot": "cloudfunctions/",
   "miniprogramRoot": "miniprogram/",
   "projectname": "love-points",
-  "description": "Love Points 情侣任务、积分、社区与生活记录小程序",
+  "description": "Love Points 个人待办、日记与生活记录小程序",
   "setting": {
     "urlCheck": false,
     "es6": true,
     "postcss": true,
     "minified": true,
+    "ignoreUploadUnusedFiles": true,
     "enhance": true,
     "compileHotReLoad": true,
     "useCompilerPlugins": [
@@ -42,10 +43,28 @@
     "wxext14566970e7e9f62": "2.27.3"
   },
   "packOptions": {
-    "ignore": [],
-    "include": []
+    "ignore": [
+      {
+        "type": "folder",
+        "value": "tests"
+      },
+      {
+        "type": "folder",
+        "value": "scripts"
+      }
+    ],
+    "include": [
+      {
+        "type": "folder",
+        "value": "assets/icons"
+      },
+      {
+        "type": "folder",
+        "value": "assets/moods"
+      }
+    ]
   },
   "editorSetting": {},
   "projectArchitecture": "multiPlatform",
-  "libVersion": "3.17.2"
+  "libVersion": "3.18.0"
 }

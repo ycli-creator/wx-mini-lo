@@ -1,10 +1,6 @@
-const rootRoutes = new Set([
-  'pages/start/index',
-  'pages/home/index',
-  'pages/task/index',
-  'pages/community/index',
-  'pages/profile/index',
-])
+import { MAIN_TABS } from '../../../utils/navigation'
+
+const rootRoutes = new Set(MAIN_TABS.map(tab => tab.pagePath.slice(1)))
 
 Component({
   properties: {
@@ -27,7 +23,7 @@ Component({
         wx.navigateBack()
         return
       }
-      wx.reLaunch({ url: '/pages/start/index' })
+      wx.switchTab({ url: '/pages/home/index' })
     },
   },
 })

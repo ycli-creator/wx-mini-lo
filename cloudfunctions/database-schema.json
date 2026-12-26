@@ -1,6 +1,9 @@
 {
   "collections": [
-    { "name": "diaries", "indexes": [{ "name": "owner_id", "unique": true, "fields": [{ "field": "ownerOpenId", "direction": "asc" }, { "field": "id", "direction": "asc" }] }] },
+    { "name": "diaries", "indexes": [
+      { "name": "owner_id", "unique": true, "fields": [{ "field": "ownerOpenId", "direction": "asc" }, { "field": "id", "direction": "asc" }] },
+      { "name": "owner_date", "fields": [{ "field": "ownerOpenId", "direction": "asc" }, { "field": "date", "direction": "asc" }] }
+    ] },
     { "name": "health_profiles", "indexes": [] },
     { "name": "health_days", "indexes": [
       { "name": "owner_date", "unique": true, "fields": [{ "field": "ownerOpenId", "direction": "asc" }, { "field": "date", "direction": "asc" }] }
@@ -61,6 +64,7 @@
     ] },
     { "name": "daily_records", "indexes": [
       { "name": "couple_visibility_deleted_date", "fields": [{ "field": "coupleId", "direction": "asc" }, { "field": "visibility", "direction": "asc" }, { "field": "deleted", "direction": "asc" }, { "field": "date", "direction": "desc" }] },
+      { "name": "owner_deleted_date", "fields": [{ "field": "ownerOpenId", "direction": "asc" }, { "field": "deleted", "direction": "asc" }, { "field": "date", "direction": "desc" }] },
       { "name": "couple_owner_deleted_date", "fields": [{ "field": "coupleId", "direction": "asc" }, { "field": "ownerOpenId", "direction": "asc" }, { "field": "deleted", "direction": "asc" }, { "field": "date", "direction": "desc" }] }
     ] },
     { "name": "notifications", "indexes": [

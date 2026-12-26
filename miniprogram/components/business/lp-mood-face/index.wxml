@@ -1,0 +1,9 @@
+<view wx:if="{{mood}}" class="face {{playing && readyAnimation && readyAnimation === mood.animAsset ? 'is-playing' : ''}}" style="width:{{size}};height:{{size}};" aria-hidden="true">
+  <image wx:if="{{mood.staticAsset && failedSrc !== mood.staticAsset}}" class="face-image"
+    src="{{mood.staticAsset}}" data-src="{{mood.staticAsset}}" mode="aspectFit" webp="{{true}}" binderror="imageFailed" />
+  <view wx:else class="face-fallback {{sculpted ? 'sculpted' : ''}}" style="--tint:{{mood.color}};--light:{{mood.softBg}};">
+    <lp-icon name="{{mood.icon}}" color="{{mood.color}}" size="{{sculpted ? '196rpx' : size}}" />
+  </view>
+  <image wx:if="{{playing && mood.animAsset && failedAnimation !== mood.animAsset}}" class="face-animation"
+    src="{{mood.animAsset}}" data-src="{{mood.animAsset}}" mode="aspectFit" webp="{{true}}" bindload="animationLoaded" binderror="imageFailed" />
+</view>

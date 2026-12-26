@@ -1,3 +1,4 @@
+const policy = require('../lib/personal-use.js')
 const { db, collections, now, hashCode, requireCouple, getDoc } = require('../lib/shared')
 
 const OFFSET = 8 * 60 * 60 * 1000
@@ -44,6 +45,7 @@ const ensureDaily = async (coupleId, members, date = dayKey()) => {
 }
 
 const grant = async ({ openid, code, businessResourceId, participantOpenId }) => {
+  if (policy.personalOnly) return
   const user = await getDoc(collections.users, openid)
   if (!user || !user.coupleId) return
   const { coupleId, couple } = await requireCouple(openid)

@@ -1,0 +1,26 @@
+<root-portal enable="{{true}}" wx:if="{{visible && scenes.length}}">
+  <view class="celebration {{closing ? 'is-closing' : ''}}" bindtap="dismiss" catchtouchmove="noop"
+    aria-role="button" aria-label="{{celebration.mood.label}}。{{celebration.message}}，关闭">
+    <view class="scrim"></view>
+    <view wx:for="{{scenes}}" wx:for-item="scene" wx:key="id" class="composition {{scene.mood.fxStyle}}">
+      <view class="stage" aria-hidden="true">
+        <view class="atmosphere">
+          <view class="halo"></view>
+          <view wx:if="{{scene.mood.fxStyle === 'burst' || scene.mood.fxStyle === 'sparkle'}}" class="rays"></view>
+          <view wx:if="{{scene.mood.fxStyle === 'mist' || scene.mood.fxStyle === 'sparkle'}}" class="ripple"></view>
+          <view wx:for="{{ornaments}}" wx:key="angle" class="spoke"
+            style="--angle:{{item.angle}}deg;--upright:{{-item.angle}}deg;--radius:-{{item.radius}}rpx;--size:{{item.size}}rpx;--delay:{{item.delay}}ms;">
+            <view class="ornament-slot"><view class="ornament"></view></view>
+            <view class="dust"></view>
+          </view>
+        </view>
+        <view class="entrance"><view class="float">
+          <view class="still {{animStatus === 'ready' ? 'covered' : ''}}"><lp-mood-face mood="{{scene.mood}}" size="320rpx" sculpted="{{true}}" /></view>
+          <image wx:if="{{animStatus !== 'failed'}}" class="animated-face" src="{{scene.mood.animAsset}}" data-id="{{scene.id}}"
+            mode="aspectFit" webp="{{true}}" bindload="animLoaded" binderror="animFailed" />
+        </view></view>
+      </view>
+      <text class="message">{{scene.message}}</text>
+    </view>
+  </view>
+</root-portal>

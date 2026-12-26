@@ -13,8 +13,8 @@
   width: 44rpx;
   height: 44rpx;
   margin-bottom: 22rpx;
-  border: 5rpx solid #fff1f0;
-  border-top-color: #f65f6b;
+  border: 4rpx solid var(--lp-brand-soft, #fdf0f1);
+  border-top-color: var(--lp-brand, #c83d53);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }

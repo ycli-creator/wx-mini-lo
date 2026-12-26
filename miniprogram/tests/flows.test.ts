@@ -1,3 +1,6 @@
+// Exercise the retained collaboration implementation separately from the personal release.
+Object.assign(require('../config/personal-use.js'), { personalOnly: false })
+
 const storage = new Map<string, unknown>()
 
 Object.assign(globalThis, {

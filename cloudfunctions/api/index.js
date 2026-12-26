@@ -1,3 +1,4 @@
+const policy = require('./lib/personal-use.js')
 const { cloud, ensureUser, projectState } = require('./lib/shared')
 const { ApiError } = require('./lib/errors')
 const invite = require('./actions/invite')
@@ -6,6 +7,7 @@ const reward = require('./actions/reward')
 const documents = require('./actions/documents')
 const unbind = require('./actions/unbind')
 const profile = require('./actions/profile')
+const account = require('./actions/account')
 const community = require('./actions/community')
 const records = require('./actions/records')
 const health = require('./actions/health')
@@ -20,6 +22,9 @@ const achievements = require('./actions/achievements')
 
 const routes = {
   'auth.login': async ({ openid }) => projectState(openid),
+  'account.prepare': account.prepare,
+  'account.close': account.close,
+  'account.restart': account.restart,
   'home.summary': async ({ openid, payload, user }) => {
     const [state, heatSummary] = await Promise.all([
       projectState(openid, { scope: payload.scope, user }),
@@ -46,6 +51,7 @@ const routes = {
   'health.read': health.read,
   'health.statistics': health.statistics,
   'health.change': health.change,
+  'health.partnerCalendar': require('./actions/partner-calendar'),
   'diary.list': diary.list,
   'diary.save': diary.save,
   'diary.history': diary.history,
@@ -108,13 +114,18 @@ const routes = {
 
 exports.main = async (event) => {
   const startedAt = Date.now()
-  const action = String(event?.action || '')
+  const requestAction = String(event?.action || '')
+  const action = requestAction.replace(/^personal\./, '')
   const payload = event?.payload && typeof event.payload === 'object' ? event.payload : {}
   const { OPENID: openid } = cloud.getWXContext()
   try {
-    const user = await ensureUser(openid)
-    const handler = routes[action]
+    if (!openid) throw new ApiError('UNAUTHENTICATED', '无法获取微信用户身份')
+    if (policy.personalOnly && !policy.isPersonalAction(action, payload)) {
+      throw new ApiError('PERSONAL_ONLY', '当前版本仅支持个人使用')
+    }
+    const handler = Object.prototype.hasOwnProperty.call(routes, action) && routes[action]
     if (!handler) throw new ApiError('ACTION_NOT_FOUND', `不支持的操作：${action || '空'}`)
+    const user = action === 'account.close' || action === 'account.restart' ? null : await ensureUser(openid)
     const data = await handler({ openid, payload, user })
     return { ok: true, data }
   } catch (error) {

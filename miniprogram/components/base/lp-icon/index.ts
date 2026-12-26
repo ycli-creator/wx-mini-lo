@@ -14,6 +14,7 @@ const LINE_NAMES: Record<string, string> = {
   'task-checked': 'checklist', 'user-circle': 'profile', profile: 'profile',
   image: 'image', camera: 'camera', microphone: 'microphone', audio: 'audio', draw: 'brush',
   'lock-on': 'lock', lock: 'lock', history: 'history', information: 'info', shield: 'shield',
+  laugh: 'laugh', happy: 'happy', meh: 'meh', angry: 'angry', sad: 'sad',
 }
 
 const ICON_FILES: Record<string, string> = {
@@ -107,12 +108,12 @@ const base64 = (value: string) => {
   return encoded
 }
 
-export const resolveIcon = (name: string, color = '#e84a57') => {
-  const safeColor = /^#[\da-f]{3,8}$/i.test(color) ? color : '#e84a57'
+export const resolveIcon = (name: string, color = '') => {
+  const safeColor = /^#[\da-f]{3,8}$/i.test(color) ? color : name.endsWith('-white') ? '#ffffff' : '#b72f46'
   const lineName = name.startsWith('line-') ? name.slice(5) : LINE_NAMES[name]
   const lineSource = LINE_ICON_SOURCES[lineName]
   if (lineSource) {
-    const white = safeColor.toLowerCase() === '#ffffff' && ['plus', 'compose', 'tick'].includes(lineName)
+    const white = /^#(?:fff|ffffff)$/i.test(safeColor) && LINE_ICON_SOURCES[`${lineName}-white`]
     return {
       iconUrl: `data:image/svg+xml;base64,${base64(lineSource.replace('#2f2928', safeColor))}`,
       fallbackUrl: `/assets/icons/line/${lineName}${white ? '-white' : ''}.png`,
@@ -143,8 +144,9 @@ Component({
     },
     color: {
       type: String,
-      value: '#e84a57',
+      value: '',
     },
+    fullSize: Boolean,
     ariaLabel: {
       type: String,
       value: '',

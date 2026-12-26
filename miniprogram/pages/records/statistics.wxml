@@ -1,7 +1,7 @@
 <page-meta root-font-size="system" />
 <view class="statistics-screen" style="padding-top: {{navTop + 84}}px;">
   <view class="statistics-nav" style="padding-top: {{navTop}}px;">
-    <view class="statistics-nav-row"><button class="back-button" bindtap="back" aria-label="返回生活日历"><lp-icon name="line-back" size="44rpx" /></button><view class="statistics-tabs"><button wx:for="{{tabs}}" wx:key="id" class="{{tab === item.id ? 'active' : ''}}" data-tab="{{item.id}}" bindtap="changeTab">{{item.label}}<view wx:if="{{tab === item.id}}" class="tab-line"></view></button></view><button class="history-button" bindtap="toggleHistory" aria-label="查看记录历史"><lp-icon name="history" size="40rpx" /></button></view>
+    <view class="statistics-nav-row"><button class="back-button" bindtap="back" aria-label="返回生活日历"><lp-icon name="line-back" size="38rpx" color="#403631" /></button><view class="statistics-tabs"><button wx:for="{{tabs}}" wx:key="id" class="{{tab === item.id ? 'active' : ''}}" data-tab="{{item.id}}" bindtap="changeTab">{{item.label}}<view wx:if="{{tab === item.id}}" class="tab-line"></view></button></view><button class="history-button" bindtap="toggleHistory" aria-label="查看记录历史"><lp-icon name="line-history" size="36rpx" color="#403631" /></button></view>
   </view>
   <lp-page-state wx:if="{{loading || loadError}}" loading="{{loading}}" loading-text="正在读取统计" error-text="健康统计暂时无法读取，请重试。" bind:retry="refresh" />
   <block wx:else>
@@ -18,7 +18,17 @@
 
     </block>
     <block wx:elif="{{tab === 'mood'}}">
-      <view class="summary-card mood-card"><view class="profile-summary"><view><text class="profile-name">{{nickname}}</text><text class="secondary">累计记录心情次数 {{snapshot.totalMoodCount}} 次</text></view><view class="profile-avatar"><image wx:if="{{avatarUrl}}" src="{{avatarUrl}}" mode="aspectFill" /><lp-icon wx:else name="profile" size="80rpx" color="#66c7d8" /><view class="avatar-mood"><lp-icon name="happy" size="38rpx" color="#efc64e" /></view></view></view><view class="ticket-divider"></view><view class="mood-rings"><view wx:for="{{moodView.rings}}" wx:key="label" class="mood-ring-item"><view class="mood-ring" style="background: conic-gradient(#8ed6ef {{item.angle}}deg, #f8f8f8 0deg);"><view><text>{{item.percent}}%</text></view></view><view class="ring-face"><lp-icon name="{{item.icon}}" size="45rpx" color="#e9bd35" /></view><text class="ring-label">{{item.label}}</text></view></view></view>
+      <view class="summary-card mood-card">
+        <view class="profile-summary"><view><text class="profile-name">{{nickname}}</text><text class="secondary">累计记录心情次数 {{snapshot.totalMoodCount}} 次</text></view><view class="profile-avatar"><image wx:if="{{avatarUrl}}" src="{{avatarUrl}}" mode="aspectFill" /><lp-icon wx:else name="profile" size="80rpx" color="#66c7d8" /><view class="avatar-mood"><lp-icon name="happy" size="38rpx" color="#efc64e" /></view></view></view>
+        <view class="ticket-divider"></view>
+        <view class="mood-rings">
+          <view wx:for="{{moodView.rings}}" wx:key="label" class="mood-ring-item">
+            <view class="mood-ring" style="background: conic-gradient({{item.color}} {{item.angle}}deg, #f8f8f8 0deg);"><view><text>{{item.percent}}%</text></view></view>
+            <view class="ring-face"><lp-mood-face mood="{{item}}" size="45rpx" /></view>
+            <text class="ring-label">{{item.label}}</text>
+          </view>
+        </view>
+      </view>
       <view class="heatmap-heading"><picker range="{{yearOptions}}" value="{{yearIndex}}" bindchange="changeYear"><view>{{year}}<lp-icon name="line-down" size="32rpx" /></view></picker><view class="heatmap-legend"><view><view class="heatmap-sample"></view>平均心情</view><view><view class="heatmap-sample period"></view>经期</view></view></view>
       <view class="heatmap"><view class="heatmap-weekdays"><text>日</text><text>二</text><text>四</text><text>六</text></view><scroll-view class="heatmap-scroll" scroll-x="{{true}}" enhanced="{{true}}" show-scrollbar="{{false}}"><view class="heatmap-columns"><view wx:for="{{moodView.weeks}}" wx:key="key" class="heatmap-week"><text class="heatmap-month">{{item.month}}</text><button wx:for="{{item.cells}}" wx:for-item="cell" wx:key="date" data-date="{{cell.date}}" bindtap="openDate" aria-label="{{cell.label}}" class="heatmap-cell {{cell.period ? 'is-period' : ''}} {{cell.visible ? '' : 'invisible'}}" style="background: {{cell.color}};"></button></view></view></scroll-view></view>
 

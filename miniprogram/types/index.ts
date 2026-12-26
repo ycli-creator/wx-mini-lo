@@ -328,6 +328,7 @@ export interface LovePointsState {
 }
 
 export interface ApiResult<T> {
+  code?: string
   ok: boolean
   data: T
   message?: string

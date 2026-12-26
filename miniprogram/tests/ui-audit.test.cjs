@@ -1,8 +1,14 @@
 const assert = require('node:assert/strict')
 let definition
 let saveCount = 0
+let deleteCount = 0
+const routes = []
+const toasts = []
 Object.assign(globalThis, { __LOVE_POINTS_FORCE_LOCAL__: true, Page(value) { definition = value }, wx: {
-  getStorageSync() {}, setStorageSync() {}, showToast() {}, navigateBack() {}, navigateTo() {}, switchTab() {},
+  getStorageSync() {}, setStorageSync() {}, navigateBack() {}, switchTab() {},
+  showToast: ({ title }) => toasts.push(title),
+  navigateTo: ({ url }) => routes.push(url),
+  redirectTo: ({ url }) => routes.push(url),
   showModal: async () => ({ confirm: true }),
 } })
 const { lovePointsService: service } = require('../services/love-points.ts')
@@ -11,42 +17,7 @@ const page = (file) => { require('../pages/' + file + '.ts'); return { ...defini
 const fail = async () => { throw Error('offline') }
 async function run() {
   const state = createInitialState()
-  state.bound = true
   service.getState = async () => structuredClone(state)
-
-  const chat = page('chat/thread')
-  service.listMessages = fail
-  await chat.refresh()
-  assert.equal(chat.data.loadError, true, '聊天失败不能显示成空会话')
-  service.listMessages = async () => ({ messages: [], unread: 0 })
-  await chat.refresh()
-  assert.equal(chat.data.loadError, false)
-  let finishSend, sends = 0
-  service.sendMessage = () => { sends++; return new Promise(resolve => { finishSend = resolve }) }
-  chat.setData({ text: '第一条' })
-  const sending = chat.send()
-  await chat.send()
-  assert.equal(sends, 1, '发送期间不重复提交')
-  chat.setData({ text: '下一条草稿' })
-  finishSend({ messages: [{ id: 'sent' }], unread: 0 })
-  await sending
-  assert.equal(chat.data.text, '下一条草稿', '发送成功不清除发送期间继续写的内容')
-  assert.equal(chat.data.bottomMessage, 'message-sent')
-  service.sendMessage = fail
-  await chat.send()
-  assert.equal(chat.data.text, '下一条草稿')
-  assert.equal(chat.data.sending, false)
-
-  const invite = page('invite/join')
-  let finishInvite, invitations = 0
-  service.applyInvite = () => { invitations++; return new Promise(resolve => { finishInvite = resolve }) }
-  invite.setData({ code: '123456' })
-  const applying = invite.submit()
-  await invite.submit()
-  assert.equal(invitations, 1)
-  finishInvite(state)
-  await applying
-  assert.equal(invite.data.busy, false)
 
   const record = page('records/edit')
   service.listDailyRecords = fail
@@ -61,46 +32,54 @@ async function run() {
   assert.equal(record.data.loadError, false)
   assert.equal(record.data.title, '原记录')
 
-  const friends = page('friends/index')
-  service.listFriends = fail
-  await friends.refresh()
-  assert.equal(friends.data.loadError, true)
-  service.listFriends = async () => ({ friends: [], requests: [] })
-  await friends.refresh()
-  assert.equal(friends.data.loadError, false)
+  const date = '2026-10-27'
+  const own = { id: 'own', date, type: 'event', title: '自己的记录', note: '', media: [], ownerIsSelf: true, visibility: 'self' }
+  const other = { ...own, id: 'other', title: '他人的记录', ownerIsSelf: false }
+  service.listDailyRecords = async () => [own, other]
+  service.deleteDailyRecord = async () => { deleteCount++ }
+  await record.onLoad({ id: other.id, date, readonly: '1' })
+  assert.equal(record.data.loadError, true)
+  assert.notEqual(record.data.title, other.title)
+  await record.remove()
+  assert.equal(deleteCount, 0)
 
-  const relationship = page('settings/relationship')
-  state.bound = false
-  let reads = 0
-  service.getRelationshipSettings = async () => { reads++; return {} }
-  await relationship.refresh()
-  assert.equal(reads, 0, '未绑定不读取或显示可提交的情侣关系表单')
-  assert.equal(relationship.data.bound, false)
-  state.bound = true
-  service.getRelationshipSettings = fail
-  await relationship.refresh()
-  assert.equal(relationship.data.loadError, true)
+  const calendar = page('records/index')
+  calendar.onLoad({ date })
+  await calendar.refresh()
+  assert.equal(calendar.data.loadError, false)
+  assert.deepEqual(calendar.data.selectedRecords.map(item => item.id), [own.id])
+  calendar.openRecord({ currentTarget: { dataset: { id: own.id } } })
+  assert.equal(routes.at(-1), '/pages/records/edit?id=own&date=2026-10-27')
+  calendar.setData({ selectedRecords: [other] })
+  const routeCount = routes.length
+  calendar.openRecord({ currentTarget: { dataset: { id: other.id } } })
+  assert.equal(routes.length, routeCount, '旧列表状态也不能打开他人的记录')
 
   const reward = page('reward/detail')
-  state.selectedRewardId = state.rewards[0].id
+  const wish = { ...state.rewards[0], id: 'personal-film', pointsType: 'personal', beneficiaryType: 'self', spaceType: 'personal' }
+  state.rewards.push(wish)
   reward.setData({ rewardId: 'deleted-reward' })
   await reward.refresh()
   assert.equal(reward.data.loadError, true, '指定详情不存在时不替换成另一个心愿')
   reward.setData({ rewardId: state.rewards[0].id })
-  state.sharedPoints = 10
+  await reward.refresh()
+  assert.equal(reward.data.loadError, true, '旧共同心愿不可读取')
+  reward.setData({ rewardId: wish.id })
+  state.personalPoints = 10
+  state.sharedPoints = 300
   await reward.refresh()
   assert.equal(reward.data.balance, 10)
-  assert.equal(reward.data.shortfall, Math.max(0, state.rewards[0].cost - 10))
+  assert.equal(reward.data.shortfall, Math.max(0, wish.cost - 10))
 
-  const create = page('community/create')
-  service.getState = fail
-  await create.refresh()
-  assert.equal(create.data.loadError, true)
-  service.getState = async () => structuredClone(state)
-  await create.refresh()
-  create.setData({ title: '尚未保存的标题', content: '草稿正文' })
-  await create.onShow()
-  assert.equal(create.data.title, '尚未保存的标题', '阅读协议返回时保留当前草稿')
-  console.log('全量走查回归通过：聊天重试/并发/草稿、邀请防重、记录失败写保护、好友重试、关系边界、心愿精确定位、帖子草稿保护')
+  state.personalPoints = wish.cost
+  await reward.refresh()
+  const toastCount = toasts.length
+  service.redeemReward = async () => ({
+    redemptions: [{ rewardId: wish.id, requesterIsSelf: true, status: 'pending' }],
+  })
+  await reward.redeem()
+  assert.equal(toasts.length, toastCount, '旧状态不提示申请已发送或兑换成功')
+  assert.equal(routes.at(-1), '/pages/reward/redemption?id=personal-film')
+  console.log('个人记录归属、写入保护、心愿精确定位与旧兑换状态验证通过')
 }
 run().catch(error => { console.error(error); process.exitCode = 1 })

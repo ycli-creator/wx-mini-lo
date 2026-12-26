@@ -18,8 +18,8 @@ export const buildAchievements = (state: LovePointsState): AchievementItem[] => 
   ]
   return groups.flatMap((group) => group.targets.map((target, index) => ({
     id: `${group.category}-${target}`,
-    title: `${group.prefix} ${target}`,
-    description: group.category === 'relationship' ? `相伴满 ${target} 天` : group.category === 'task' ? `共同完成 ${target} 个任务` : `情侣热力达到 ${target}`,
+    title: group.category === 'task' ? `完成 ${target} 项待办` : `${group.prefix} ${target}`,
+    description: group.category === 'relationship' ? `相伴满 ${target} 天` : group.category === 'task' ? `完成 ${target} 项待办` : `情侣热力达到 ${target}`,
     category: group.category,
     target,
     progress: Math.min(group.value, target),

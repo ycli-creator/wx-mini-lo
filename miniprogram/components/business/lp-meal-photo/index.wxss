@@ -1,0 +1,12 @@
+:host { display: block; overflow: hidden; }
+.meal-photo {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: #efe8e0;
+}
+.photo { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.photo.is-loaded { opacity: 1; }

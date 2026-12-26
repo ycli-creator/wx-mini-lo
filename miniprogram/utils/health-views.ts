@@ -1,4 +1,5 @@
-import { addDays, diffDays, todayKey, predictionFor, MOODS, HABITS } from './health-domain'
+import { addDays, diffDays, todayKey, predictionFor, HABITS } from './health-domain'
+import { UNIFIED_MOODS } from './life-log-ui'
 import type { HealthStatistics } from './health-domain'
 
 export const MOOD_ICONS = ['laugh', 'happy', 'meh', 'angry', 'sad']
@@ -27,7 +28,7 @@ export function cycleStatistics(state: HealthStatistics, today = todayKey()) {
 }
 
 export function moodStatistics(state: HealthStatistics, year: number, today = todayKey()) {
-  const rings = MOODS.map((label, index) => ({ label, icon: MOOD_ICONS[index], count: state.moodCounts[index],
+  const rings = UNIFIED_MOODS.map(({ label, index, icon, color, staticAsset }) => ({ label, icon, color, staticAsset, count: state.moodCounts[index],
     percent: state.totalMoodCount ? (state.moodCounts[index] / state.totalMoodCount * 100).toFixed(1) : '0.0',
     angle: state.totalMoodCount ? state.moodCounts[index] / state.totalMoodCount * 360 : 0 }))
   const byDate = new Map(state.days.map((day) => [day.date, day]))

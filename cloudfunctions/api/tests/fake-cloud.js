@@ -1,4 +1,5 @@
 const stores = new Map()
+const files = new Map()
 const failNextAdds = new Set()
 const failNextSets = new Set()
 
@@ -112,9 +113,19 @@ const fakeCloud = {
   database: () => database,
   currentOpenId: 'user-a',
   getWXContext() { return { OPENID: this.currentOpenId, APPID: 'test-appid', UNIONID: '' } },
-  openapi: { security: { msgSecCheck: async () => ({ errCode: 0, result: { suggest: 'pass' } }) } },
+  openapi: { security: { msgSecCheck: async () => ({ errCode: 0, result: { suggest: 'pass' } }), imgSecCheck: async () => ({ errCode: 0 }) } },
+  storeFile(id, bytes) { files.set(id, Buffer.from(bytes)) },
+  async downloadFile({ fileID }) {
+    if (!files.has(fileID)) throw Error('Missing file')
+    return { fileContent: files.get(fileID) }
+  },
+  async getTempFileURL({ fileList }) {
+    return { fileList: fileList.map(({ fileID, maxAge }) => files.has(fileID)
+      ? { fileID, status: 0, maxAge, tempFileURL: `https://storage.test/shared/${encodeURIComponent(fileID)}` }
+      : { fileID, status: -1 }) }
+  },
   async deleteFile() { return { fileList: [] } },
-  reset() { stores.clear(); failNextAdds.clear(); failNextSets.clear(); this.currentOpenId = 'user-a' },
+  reset() { stores.clear(); files.clear(); failNextAdds.clear(); failNextSets.clear(); this.currentOpenId = 'user-a' },
   failNextSet(name) { failNextSets.add(name) },
   failNextAdd(name) { failNextAdds.add(name) },
   dump(name) { return [...storeFor(name).values()].map(clone) },

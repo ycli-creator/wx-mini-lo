@@ -23,9 +23,9 @@ const create = async ({ openid, payload }) => {
   assert(name.length <= 60, 'REWARD_NAME_TOO_LONG', '心愿名称不能超过 60 个字')
   assert(Number.isInteger(cost) && cost > 0 && cost <= 100000, 'INVALID_COST', '心愿积分必须是 1–100000 的整数')
   assert(spaceType !== 'personal' || (pointsType === 'personal' && !payload.approvalRequired), 'COUPLE_REQUIRED', '个人空间只能创建个人心愿')
-  const description = String(payload.description || '').trim() || '你们共同创建的心愿'
+  const description = String(payload.description || '').trim()
   const expiry = String(payload.expiry || '创建后 365 天内').trim()
-  const condition = String(payload.condition || '由双方共同商量使用时间').trim()
+  const condition = String(payload.condition || '').trim()
   assert(description.length <= 500 && expiry.length <= 100 && condition.length <= 300, 'REWARD_CONTENT_TOO_LONG', '心愿说明、有效期或使用条件超过长度限制')
   const rewardId = makeId('reward')
   await db.collection(collections.rewards).doc(rewardId).set({
@@ -88,7 +88,7 @@ const redeem = async ({ openid, payload }) => {
     const currentBalance = latestReward.pointsType === 'shared'
       ? Number(account.sharedBalance || 0)
       : Number(personalBalances[openid] || 0)
-    assert(currentBalance >= latestReward.cost, 'INSUFFICIENT_POINTS', '当前积分不足，先一起完成待办吧')
+    assert(currentBalance >= latestReward.cost, 'INSUFFICIENT_POINTS', '当前积分不足，可先完成待办获得积分')
 
     if (latestReward.approvalRequired) {
       // Touch the shared account in the same transaction. This gives two
@@ -246,7 +246,7 @@ const reviewRefund = async ({ openid, payload }) => {
       coupleId, accountOwnerOpenId: snapshot.pointsType === 'personal' ? latest.requesterOpenId : null,
       pointsType: snapshot.pointsType, direction: 'credit', amount: snapshot.cost, balanceAfter,
       sourceType: 'reward_refund', sourceId: redemption._id, actorOpenId: openid,
-      title: `心愿退款「${snapshot.name}」`, detail: '对方已同意退款', idempotencyKey: ledgerId, createdAt: now(),
+      title: `心愿退款「${snapshot.name}」`, detail: snapshot.pointsType === 'personal' ? '积分已退回' : '对方已同意退款', idempotencyKey: ledgerId, createdAt: now(),
     } })
     await transaction.collection(collections.redemptions).doc(redemption._id).update({ data: { status: 'refunded', refundStatus: 'approved', refundLedgerId: ledgerId, updatedAt: now() } })
   })

@@ -1,11 +1,15 @@
+import { DIARY_CLOUD_PHOTOS_ENABLED, DIARY_PRIVATE_MEDIA_ENABLED, isCloudEnabled } from '../../config/env'
 import { diaryService } from '../../services/diary'
 import { healthService } from '../../services/health'
+import { MOOD_VALUES, moodIndex as dailyMoodIndex, todayKey, timeKey } from '../../utils/health-domain'
+import { MOOD_FACES_BY_VALUE } from '../../utils/life-log-ui'
 import type { DiaryEntry } from '../../services/diary'
-import { showError, showSuccess } from '../../utils/ui'
+import { showError, showSuccess, hideSharing } from '../../utils/ui'
 import { normalize } from '../../utils/diary-domain'
 import { markdownHtml, plainHtml } from '../../utils/diary-format'
 import { chooseDiaryImages, chooseDiaryAudio, createDiaryRecorder, isDiaryMediaCancellation, diaryMediaUrl } from '../../services/diary-media'
-import type { DiaryRecorder, DiaryRecorderState } from '../../services/diary-media'
+import type { DiaryImage, DiaryRecorder, DiaryRecorderState } from '../../services/diary-media'
+import { releaseDevicePhoto } from '../../services/diary-device-photos'
 import type { DiaryRevision } from '../../services/diary'
 
 interface Recovery { entry: DiaryEntry; tagsText: string; pendingSave: DiaryEntry | null; updatedAt: string }
@@ -17,29 +21,34 @@ const templates: Template[] = [
 ]
 
 const fresh = (): DiaryEntry => {
-  const now = new Date()
-  return { id: '', version: 0, date: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
-    time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+  const now = Date.now()
+  return { id: '', version: 0, date: todayKey(now), time: timeKey(now),
     title: '', body: '', mood: '', weather: '', location: '', category: '', tags: [], favorite: false, pinned: false, deleted: false, draft: false, createdAt: '', updatedAt: '', images: [], audio: [], drawing: '', markdown: false, titleVisible: false, lineHeight: 1.9, originalImages: false }
 }
 Page({
+  onShow: hideSharing,
   data: {
     entry: fresh(), loading: true, loadError: false, busy: false, editing: false, dirty: false, id: '', tagsText: '',
-    moods: ['不记录', '开心', '生气', '伤心', '着急', '得意', '鄙视', '暖心', '调皮', '惊讶', '尴尬', '愤怒', '疼痛', '劳累', '紧张', '闹心', '郁闷', '平静', '忙碌', '烦躁', '超开心'], weatherOptions: ['不记录', '晴', '多云', '阴', '雨', '雷雨', '雪', '风', '雾', '霾'],
+    moods: ['不记录', ...MOOD_VALUES], moodFaces: MOOD_FACES_BY_VALUE,
+    weatherOptions: ['不记录', '晴', '多云', '阴', '雨', '雷雨', '雪', '风', '雾', '霾'],
     moodIndex: 0, weatherIndex: 0, wordCount: 0, pendingSave: null as DiaryEntry | null,
     menuOpen: false, addOpen: false, formatOpen: false, preview: false, previewHtml: '',
     sheet: '', fieldLabel: '', fieldValue: '', fieldName: '', recoveryKey: '', cacheStatus: '',
+    devicePhotos: isCloudEnabled() && !DIARY_CLOUD_PHOTOS_ENABLED,
+    otherMediaEnabled: !isCloudEnabled() || DIARY_PRIVATE_MEDIA_ENABLED,
     mediaBusy: false, recorderState: 'idle' as DiaryRecorderState, recordPending: false, playingId: '',
     templates, revisions: [] as DiaryRevision[], undoStack: [] as string[], redoStack: [] as string[], cursor: 0,
     paper: 'plain', paperOptions: [{ id: 'plain', name: '素纸' }, { id: 'lined', name: '横线' }, { id: 'warm', name: '暖纸' }],
-    headerTop: 32, headerBottom: 96, keyboardHeight: 0, keyboardOpen: false, deviceModel: '',
+    headerTop: 32, headerBottom: 96, keyboardHeight: 0, keyboardOpen: false,
     displayDate: '', displayWeekday: '', relativeDate: '',
   },
   recorder: null as DiaryRecorder | null,
   player: null as WechatMiniprogram.InnerAudioContext | null,
   alive: true,
+  pickedPhotos: [] as DiaryImage[],
   async onLoad(query: Record<string, string | undefined>) {
     this.alive = true
+    this.pickedPhotos = []
     this.recorder = null
     this.player = null
     this.configureScreen()
@@ -65,8 +74,7 @@ Page({
     const capsule = typeof wx.getMenuButtonBoundingClientRect === 'function' ? wx.getMenuButtonBoundingClientRect() : null
     // The WeChat capsule occupies its own row above the original app's toolbar.
     const headerTop = capsule && capsule.bottom ? capsule.bottom + 8 : (windowInfo?.statusBarHeight || 24) + 8
-    const device = typeof wx.getDeviceInfo === 'function' ? wx.getDeviceInfo() : null
-    this.setData({ headerTop, headerBottom: headerTop + 60, deviceModel: device?.model || '' })
+    this.setData({ headerTop, headerBottom: headerTop + 60 })
   },
   updateDateLabels(date: string) {
     const [year, month, day] = date.split('-').map(Number)
@@ -82,6 +90,7 @@ Page({
     this.setData({ keyboardHeight, keyboardOpen: keyboardHeight > 0 })
   },
   async finish() {
+    if (this.data.loading || this.data.loadError || this.data.busy || this.data.mediaBusy) return
     if (this.data.editing) {
       await this.save()
       if (this.data.dirty || this.data.busy || this.data.mediaBusy || this.data.recordPending || this.data.recorderState !== 'idle') return
@@ -128,11 +137,19 @@ Page({
       this.setData({ loading: false })
     } catch (error) { this.setData({ loading: false, loadError: true }); showError(error) }
   },
+  finishPhotos(entry: DiaryEntry) {
+    for (const photo of this.pickedPhotos) {
+      if (entry.images?.some((image) => image.id === photo.id && image.src.startsWith('cloud://'))) releaseDevicePhoto(photo)
+    }
+    this.pickedPhotos = this.pickedPhotos.filter((photo) => !entry.images?.some((image) => image.id === photo.id))
+  },
   setEntry(entry: DiaryEntry) {
+    this.finishPhotos(entry)
     this.updateDateLabels(entry.date)
-    this.setData({ entry: { ...entry, images: entry.images || [], audio: entry.audio || [], titleVisible: entry.titleVisible !== false, lineHeight: entry.lineHeight || 1.9 }, id: entry.id, tagsText: entry.tags.join('，'), wordCount: entry.body.replace(/\s/g, '').length,
+    const moodFace = MOOD_FACES_BY_VALUE[entry.mood]
+    this.setData({ entry: { ...entry, moodChanged: entry.moodChanged ?? false, images: entry.images || [], audio: entry.audio || [], titleVisible: entry.titleVisible !== false, lineHeight: entry.lineHeight || 1.9 }, id: entry.id, tagsText: entry.tags.join('，'), wordCount: entry.body.replace(/\s/g, '').length,
       previewHtml: entry.markdown ? markdownHtml(entry.body) : plainHtml(entry.body), paper: entry.paper || 'plain',
-      moodIndex: Math.max(0, this.data.moods.indexOf(entry.mood)), weatherIndex: Math.max(0, this.data.weatherOptions.indexOf(entry.weather)) })
+      moodIndex: (moodFace ? moodFace.index : dailyMoodIndex(entry.mood)) + 1, weatherIndex: Math.max(0, this.data.weatherOptions.indexOf(entry.weather)) })
   },
   markDirty() {
     this.setData({ dirty: true })
@@ -151,6 +168,7 @@ Page({
   inputTags(event: WechatMiniprogram.CustomEvent<{ value: string }>) { this.setData({ tagsText: event.detail.value }); this.markDirty() },
   chooseMood(event: WechatMiniprogram.CustomEvent<{ value: string }>) {
     const moodIndex = Number(event.detail.value)
+    if (!this.data.editing || this.data.busy || this.data.entry.deleted || !Number.isInteger(moodIndex) || !this.data.moods[moodIndex]) return
     this.setData({ moodIndex, entry: { ...this.data.entry, mood: moodIndex ? this.data.moods[moodIndex] : '', moodChanged: true } }); this.markDirty()
   },
   chooseWeather(event: WechatMiniprogram.CustomEvent<{ value: string }>) {
@@ -164,6 +182,8 @@ Page({
       if (!result.confirm) return
     }
     wx.disableAlertBeforeUnload()
+    this.pickedPhotos.forEach(releaseDevicePhoto)
+    this.pickedPhotos = []
     this.clearRecovery()
     this.setData({ dirty: false, pendingSave: null })
     if (!this.data.id) { wx.navigateBack(); return }
@@ -183,8 +203,10 @@ Page({
       // Resolve a possibly committed request before submitting subsequent edits.
       if (this.data.pendingSave) {
         const previous = await diaryService.save(this.data.pendingSave)
-        candidate = { ...candidate, version: previous.version }
-        this.setData({ pendingSave: null, entry: { ...this.data.entry, version: previous.version } })
+        const images = candidate.images?.map((image) => previous.images?.find((stored) => stored.id === image.id) || image)
+        this.finishPhotos(previous)
+        candidate = { ...candidate, images, version: previous.version }
+        this.setData({ pendingSave: null, entry: { ...this.data.entry, images, version: previous.version } })
       }
       this.setData({ pendingSave: candidate })
       const saved = await diaryService.save(candidate)
@@ -324,6 +346,7 @@ Page({
   },
   tool(event: WechatMiniprogram.TouchEvent) {
     const action = String(event.currentTarget.dataset.action)
+    if (this.data.addOpen) this.closePanels()
     const now = new Date()
     const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
     const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
@@ -343,13 +366,16 @@ Page({
     }
   },
   async addImages() {
-    if (this.data.mediaBusy) return
+    if (!this.data.editing || this.data.busy || this.data.mediaBusy || this.data.entry.deleted) return
     const count = 9 - (this.data.entry.images || []).length
-    if (!count) { showError(new Error('每篇最多 9 张图片')); return }
+    if (count <= 0) { showError(new Error('每篇最多 9 张图片')); return }
     this.setData({ mediaBusy: true, addOpen: false })
     try {
       await chooseDiaryImages(count, this.data.entry.originalImages === true, (image) => {
-        if (this.alive) { this.setData({ entry: { ...this.data.entry, images: [...(this.data.entry.images || []), image] } }); this.markDirty() }
+        if (!this.alive) { releaseDevicePhoto(image); return }
+        if (isCloudEnabled()) this.pickedPhotos.push(image)
+        this.setData({ entry: { ...this.data.entry, images: [...(this.data.entry.images || []), image] } })
+        this.markDirty()
       })
     } catch (error) { if (!isDiaryMediaCancellation(error)) showError(error) }
     finally { if (this.alive) this.setData({ mediaBusy: false }) }
@@ -391,7 +417,7 @@ Page({
     try {
       const sources = [...(this.data.entry.images || []).map((image) => image.src), ...(this.data.entry.drawing ? [this.data.entry.drawing] : [])]
       const urls = await Promise.all(sources.map(diaryMediaUrl))
-      await wx.previewImage({ current: urls[sources.indexOf(src)] || urls[0], urls })
+      await wx.previewImage({ showmenu: false, current: urls[sources.indexOf(src)] || urls[0], urls })
     } catch (error) { showError(error) }
   },
   async playAudio(event: WechatMiniprogram.TouchEvent) {
@@ -415,8 +441,14 @@ Page({
     if (!result.confirm) return
     const entry = { ...this.data.entry }
     if (kind === 'drawing') entry.drawing = ''
-    else if (kind === 'images') entry.images = (entry.images || []).filter((item) => item.id !== id)
-    else if (kind === 'audio') entry.audio = (entry.audio || []).filter((item) => item.id !== id)
+    else if (kind === 'images') {
+      const picked = this.pickedPhotos.find((item) => item.id === id)
+      if (picked && !this.data.pendingSave?.images?.some((item) => item.id === id)) {
+        releaseDevicePhoto(picked)
+        this.pickedPhotos = this.pickedPhotos.filter((item) => item.id !== id)
+      }
+      entry.images = (entry.images || []).filter((item) => item.id !== id)
+    } else if (kind === 'audio') entry.audio = (entry.audio || []).filter((item) => item.id !== id)
     this.setData({ entry }); this.markDirty()
   },
   async favorite() {

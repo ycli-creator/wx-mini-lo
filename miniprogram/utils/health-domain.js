@@ -1,17 +1,25 @@
 // Shared with miniprogram/utils/health-domain.js; scripts/sync-health-domain.cjs checks parity.
 const DAY_MS = 86400000
-const MOODS = ['超开心', '开心', '还行', '不开心', '伤心']
+const MOODS = ['超开心', '开心', '平静', '不开心', '伤心']
 const HABITS = ['吃早饭', '吃水果', '多喝水', '运动', '排便']
 const METHODS = ['无措施', '避孕套', '避孕药', '其他措施']
 const FLOW_LABELS = ['很少', '较少', '适中', '较多', '很多']
 const PAIN_LABELS = ['基本无痛感', '轻微间歇痛', '中度间歇痛', '重度持续痛', '剧烈痛']
-const MOOD_VALUES = ['超开心', '开心', '平静', '生气', '伤心']
+const MOOD_VALUES = MOODS
+const LEGACY_MOOD_VALUES = ['超开心', '开心', '平静', '生气', '伤心']
+const MEAL_SLOTS = ['breakfast', 'lunch', 'dinner']
+const WORKOUT_TYPES = ['chest', 'back', 'legs', 'shoulders', 'core', 'cardio', 'stretch', 'rest']
+const DEFAULT_SHARE = { mood: true, water: true, diet: true, dietPhotos: true, workout: true, diaryStatus: false }
+const shareSettings = (stored = {}) => Object.fromEntries(Object.entries(DEFAULT_SHARE).map(([key, fallback]) =>
+  [key, stored?.[key] === undefined ? fallback : stored[key] === true]))
+const validMealPhoto = (id) => typeof id === 'string' && id.length <= 512
+  && /^cloud:\/\/[a-zA-Z0-9._-]+\/records\/meals\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(id)
 const moodIndex = (value) => {
   if (!value) return -1
   if (['超开心', '得意', '调皮', '惊讶'].includes(value)) return 0
-  if (['开心', '暖心'].includes(value)) return 1
-  if (['生气', '不开心', '着急', '鄙视', '愤怒', '烦躁', '闹心'].includes(value)) return 3
-  if (['伤心', '疼痛', '郁闷'].includes(value)) return 4
+  if (['开心', '暖心', '😊', '心动', '🥰'].includes(value)) return 1
+  if (['生气', '不开心', '着急', '鄙视', '愤怒', '烦躁', '闹心', '😤', '疲惫', '😴'].includes(value)) return 3
+  if (['伤心', '疼痛', '郁闷', '低落', '😔'].includes(value)) return 4
   return 2
 }
 // The daily selection is shared by diary and health views; changing it replaces
@@ -26,6 +34,13 @@ const setDayMood = (source, value) => {
   day.moodValue = value
   return day
 }
+// New editors distinguish a prefilled value from an explicit mood choice.
+// Older clients express intent by changing the stored diary value.
+const shouldSyncDiaryMood = (changed, entry, stored, currentMood) => {
+  if (changed === false) return currentMood === undefined && Boolean(entry.mood)
+  return changed === true || entry.mood !== (stored?.mood || '')
+    || Boolean(entry.mood && (!stored || stored.draft || stored.date !== entry.date))
+}
 const clone = (value) => JSON.parse(JSON.stringify(value))
 const fail = (message) => { throw new Error(message) }
 const dateNumber = (value) => Date.parse(`${value}T00:00:00Z`)
@@ -36,11 +51,34 @@ const todayKey = (at = Date.now()) => new Date(at + 8 * 3600000).toISOString().s
 const timeKey = (at = Date.now()) => new Date(at + 8 * 3600000).toISOString().slice(11, 16)
 const addDays = (date, days) => new Date(dateNumber(date) + days * DAY_MS).toISOString().slice(0, 10)
 const diffDays = (from, to) => Math.round((dateNumber(to) - dateNumber(from)) / DAY_MS)
-const emptyProfile = () => ({ version: 0, settings: { cycleLength: 30, periodLength: 5 }, cycles: [], recentOperations: [] })
-const emptyDay = (date) => ({ date, flow: null, pain: null, moods: [0, 0, 0, 0, 0], habits: [false, false, false, false, false], intimacy: [] })
+const emptyProfile = () => ({ version: 0, settings: { cycleLength: 30, periodLength: 5, share: shareSettings() }, cycles: [], recentOperations: [] })
+const emptyMeals = () => ({ breakfast: { checked: false }, lunch: { checked: false }, dinner: { checked: false } })
+const emptyDay = (date) => ({ date, flow: null, pain: null, moods: [0, 0, 0, 0, 0], habits: [false, false, false, false, false], intimacy: [], waterMl: 0, meals: emptyMeals(), workout: null })
+const normalizeProfile = (doc) => {
+  const profile = emptyProfile()
+  if (!doc) return profile
+  return { version: doc.version ?? 0, cycles: doc.cycles || [], recentOperations: doc.recentOperations || [],
+    settings: { ...profile.settings, ...doc.settings, share: shareSettings(doc.settings?.share) } }
+}
+const normalizeDay = (doc) => {
+  const day = emptyDay(doc.date)
+  for (const key of ['flow', 'pain', 'moods', 'habits', 'intimacy', 'waterMl', 'workout']) {
+    if (doc[key] !== undefined) day[key] = doc[key]
+  }
+  if (typeof doc.moodValue === 'string') day.moodValue = doc.moodValue
+  else if (day.moods.some(Boolean)) day.moodValue = LEGACY_MOOD_VALUES[day.moods.findIndex(Boolean)]
+  for (const slot of MEAL_SLOTS) {
+    if (doc.meals?.[slot]?.checked === true) {
+      const { photoFileId, updatedAt } = doc.meals[slot]
+      day.meals[slot] = { checked: true, ...(validMealPhoto(photoFileId) ? { photoFileId } : {}), ...(updatedAt ? { updatedAt } : {}) }
+    }
+  }
+  return day
+}
 const cycleEnd = (cycle, settings) => cycle.end || addDays(cycle.start, settings.periodLength - 1)
 const cycleAt = (profile, date) => profile.cycles.find((cycle) => date >= cycle.start && date <= cycleEnd(cycle, profile.settings)) || null
 const hasDailyData = (day) => day.flow !== null || day.pain !== null || day.moods.some(Boolean) || day.habits.some(Boolean) || day.intimacy.length > 0
+  || Boolean(day.waterMl || day.workout || MEAL_SLOTS.some((slot) => day.meals?.[slot]?.checked))
 const validateRange = (start, end) => {
   if (!validDate(start) || !validDate(end) || end < start || diffDays(start, end) > 62) fail('请选择不超过 63 天的有效日期范围')
 }
@@ -58,8 +96,8 @@ const validateCycles = (cycles, settings, today) => {
 
 // Input operations describe user intent; no caller-supplied ownership or whole-document replacement.
 const applyChange = (sourceProfile, sourceDay, input, today = todayKey()) => {
-  const profile = clone(sourceProfile)
-  const day = clone(sourceDay)
+  const profile = clone(normalizeProfile(sourceProfile))
+  let day = clone(normalizeDay(sourceDay))
   if (typeof input.operationId !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(input.operationId)) fail('操作标识无效，请刷新后重试')
   if (profile.recentOperations.includes(input.operationId)) return { profile, day, duplicate: true, dayChanged: false }
   if (!Number.isInteger(input.version) || input.version !== profile.version) fail('记录已在其他页面或设备更新，请刷新后重试')
@@ -70,7 +108,7 @@ const applyChange = (sourceProfile, sourceDay, input, today = todayKey()) => {
       const { cycleLength, periodLength } = input
       if (!Number.isInteger(cycleLength) || cycleLength < 15 || cycleLength > 100) fail('周期长度应为 15～100 天')
       if (!Number.isInteger(periodLength) || periodLength < 2 || periodLength > 14) fail('经期长度应为 2～14 天')
-      profile.settings = { cycleLength, periodLength }
+      profile.settings = { ...profile.settings, cycleLength, periodLength }
       profile.cycles = validateCycles(profile.cycles, profile.settings, today)
       break
     }
@@ -93,14 +131,56 @@ const applyChange = (sourceProfile, sourceDay, input, today = todayKey()) => {
       dayChanged = true
       break
     }
+    case 'mood.set':
+      if (input.value !== '' && !MOOD_VALUES.includes(input.value)) fail('心情选项无效')
+      day = setDayMood(day, input.value)
+      dayChanged = true
+      break
+    case 'water.set':
+      if (!Number.isInteger(input.waterMl) || input.waterMl < 0 || input.waterMl > 2000) fail('饮水量应为 0～2000 毫升的整数')
+      day.waterMl = input.waterMl
+      day.habits[2] = input.waterMl >= 2000
+      dayChanged = true
+      break
+    case 'meal.save': {
+      const { slot, checked, photoFileId } = input
+      if (!MEAL_SLOTS.includes(slot) || typeof checked !== 'boolean') fail('餐次或打卡状态无效')
+      if (photoFileId !== undefined && photoFileId !== '' && !validMealPhoto(photoFileId)) fail('餐食图片地址无效')
+      const photo = photoFileId === undefined ? day.meals[slot].photoFileId : photoFileId
+      day.meals[slot] = checked ? { checked, ...(photo ? { photoFileId: photo } : {}), updatedAt: new Date().toISOString() } : { checked }
+      if (slot === 'breakfast') day.habits[0] = checked
+      dayChanged = true
+      break
+    }
+    case 'workout.save': {
+      const { type, durationMin, note } = input
+      if (!WORKOUT_TYPES.includes(type)) fail('锻炼类型无效')
+      if (durationMin !== undefined && (!Number.isInteger(durationMin) || durationMin < 0 || durationMin > 300)) fail('锻炼时长应为 0～300 分钟的整数')
+      if (note !== undefined && typeof note !== 'string') fail('锻炼备注格式无效')
+      day.workout = { type, ...(type === 'rest' ? { durationMin: 0 } : durationMin !== undefined ? { durationMin } : {}),
+        ...(note ? { note: Array.from(note).slice(0, 120).join('') } : {}), updatedAt: new Date().toISOString() }
+      day.habits[3] = type !== 'rest'
+      dayChanged = true
+      break
+    }
+    case 'workout.clear':
+      day.workout = null
+      day.habits[3] = false
+      dayChanged = true
+      break
+    case 'share.settings':
+      if (!input.share || typeof input.share !== 'object' || Array.isArray(input.share) || !Object.keys(input.share).length
+        || Object.entries(input.share).some(([key, value]) => !Object.prototype.hasOwnProperty.call(DEFAULT_SHARE, key) || typeof value !== 'boolean')) fail('日历共享选项无效')
+      Object.assign(profile.settings.share, input.share)
+      break
     case 'mood':
       if (!Number.isInteger(input.index) || input.index < 0 || input.index > 4 || ![1, -1].includes(input.delta)) fail('心情操作无效')
       if (day.moods[input.index] + input.delta > 99) fail('这项心情当天已记录 99 次')
       day.moods[input.index] = Math.max(0, day.moods[input.index] + input.delta)
-      if (input.delta > 0) day.moodValue = MOOD_VALUES[input.index]
+      if (input.delta > 0) day.moodValue = LEGACY_MOOD_VALUES[input.index]
       else if (moodIndex(day.moodValue) === input.index && !day.moods[input.index]) {
         const remaining = day.moods.findIndex(Boolean)
-        day.moodValue = remaining < 0 ? '' : MOOD_VALUES[remaining]
+        day.moodValue = remaining < 0 ? '' : LEGACY_MOOD_VALUES[remaining]
       }
       dayChanged = true
       break
@@ -178,4 +258,4 @@ const statisticsFor = (state, year) => {
     moodCounts, totalMoodCount: moodCounts.reduce((sum, count) => sum + count, 0),
     totalHabitDays: habitDates.length, firstHabitDate: habitDates[0] || '' }
 }
-module.exports = { MOODS, MOOD_VALUES, moodIndex, setDayMood, statisticsFor, HABITS, METHODS, FLOW_LABELS, PAIN_LABELS, validDate, todayKey, timeKey, addDays, diffDays, emptyProfile, emptyDay, cycleEnd, cycleAt, hasDailyData, validateRange, applyChange, predictionFor, summaryFor }
+module.exports = { MOODS, MOOD_VALUES, moodIndex, setDayMood, shouldSyncDiaryMood, statisticsFor, HABITS, METHODS, FLOW_LABELS, PAIN_LABELS, MEAL_SLOTS, WORKOUT_TYPES, shareSettings, validMealPhoto, normalizeProfile, normalizeDay, validDate, todayKey, timeKey, addDays, diffDays, emptyProfile, emptyDay, cycleEnd, cycleAt, hasDailyData, validateRange, applyChange, predictionFor, summaryFor }

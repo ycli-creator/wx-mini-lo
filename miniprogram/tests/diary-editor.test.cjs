@@ -86,7 +86,7 @@ async function run() {
   const calls = []
   wx.cloud = { callFunction: async ({ data }) => { calls.push(data.action); return { result: { ok: false, message: 'ACTION_NOT_FOUND' } } } }
   await assert.rejects(diaryService.save({ ...reopened.data.entry, body: '不应覆盖' }), /ACTION_NOT_FOUND/)
-  assert.deepEqual(calls, ['diary.scope'])
+  assert.deepEqual(calls, ['personal.diary.scope'])
   const html = markdownHtml('# 标题\n**加粗**\n<script>alert(1)</script>\n[危险](javascript:alert(1))\n```\n**原样代码**\n```')
   assert.match(html, /<h1>标题<\/h1>/)
   assert.match(html, /<strong>加粗<\/strong>/)

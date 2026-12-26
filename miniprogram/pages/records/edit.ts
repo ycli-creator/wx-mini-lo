@@ -1,7 +1,9 @@
 import { lovePointsService } from '../../services/love-points'
 import type { CommunityMedia, DailyRecord, DailyRecordType } from '../../types/index'
 import { isCloudEnabled } from '../../config/env'
-import { showError, showSuccess } from '../../utils/ui'
+import { mediaPrefix } from '../../services/client'
+import { showError, showSuccess, hideSharing } from '../../utils/ui'
+import { MOOD_FACES_BY_VALUE } from '../../utils/life-log-ui'
 
 const moods = ['开心', '平静', '心动', '疲惫', '低落', '生气'].map((label, index) => ({ label, emoji: ['😊', '😌', '🥰', '😴', '😔', '😤'][index] }))
 const typeOptions: Array<{ value: DailyRecordType; label: string }> = [
@@ -15,12 +17,13 @@ const flowOptions: Array<{ value: DailyRecord['periodFlow']; label: string }> = 
   { value: 'heavy', label: '较多' },
 ]
 type DraftMedia = CommunityMedia & { localPath: string; posterPath: string }
-const recordCloudPath = (path: string, type: string) => {
+const recordCloudPath = (path: string, type: string, prefix: string) => {
   const extension = path.match(/\.([a-zA-Z0-9]+)(?:\?|$)/)?.[1] || (type === 'video' ? 'mp4' : 'jpg')
-  return `records/${type}/${Date.now()}-${Math.random().toString(16).slice(2)}.${extension}`
+  return `records/${type}/${prefix}${Date.now()}-${Math.random().toString(16).slice(2)}.${extension}`
 }
 
 Page({
+  onShow: hideSharing,
   data: {
     id: '',
     date: '',
@@ -29,11 +32,10 @@ Page({
     note: '',
     mood: '😊',
     periodFlow: 'medium' as DailyRecord['periodFlow'],
-    shared: false,
     readOnly: false,
-    ownerName: '',
     typeOptions,
     moods,
+    moodFaces: MOOD_FACES_BY_VALUE,
     flowOptions,
     loading: false,
     loadError: false,
@@ -49,7 +51,7 @@ Page({
     this.setData({ loading: true, loadError: false })
     try {
       const records = await lovePointsService.listDailyRecords(date.slice(0, 7))
-      const record = records.find((item) => item.id === id)
+      const record = records.find(item => item.id === id && item.ownerIsSelf)
       if (!record) throw new Error('记录不存在或已不可见')
       this.setData({
         type: record.type,
@@ -57,9 +59,6 @@ Page({
         note: record.note,
         mood: record.mood || '😊',
         periodFlow: record.periodFlow || 'medium',
-        shared: record.visibility === 'couple',
-        readOnly: this.data.readOnly || !record.ownerIsSelf,
-        ownerName: record.ownerName,
         media: record.media.map((item) => ({ ...item, localPath: item.fileId, posterPath: item.posterFileId || '' })),
         loading: false,
       })
@@ -72,7 +71,6 @@ Page({
   handleDate(event: WechatMiniprogram.CustomEvent<{ value: string }>) { this.setData({ date: event.detail.value }) },
   handleTitle(event: WechatMiniprogram.CustomEvent<{ value: string }>) { this.setData({ title: event.detail.value }) },
   handleNote(event: WechatMiniprogram.CustomEvent<{ value: string }>) { this.setData({ note: event.detail.value }) },
-  handleShared(event: WechatMiniprogram.CustomEvent<{ value: boolean }>) { this.setData({ shared: event.detail.value }) },
   async chooseMedia() {
     try {
       const result = await wx.chooseMedia({ count: 9 - this.data.media.length, mediaType: ['image', 'video'], sourceType: ['album', 'camera'], sizeType: ['compressed'], maxDuration: 60 })
@@ -81,15 +79,21 @@ Page({
     } catch (error) { if (!(error instanceof Error) || !error.message.includes('cancel')) showError(error) }
   },
   removeMedia(event: WechatMiniprogram.TouchEvent) { const index = Number(event.currentTarget.dataset.index); this.setData({ media: this.data.media.filter((_, itemIndex) => itemIndex !== index) }) },
-  async upload(path: string, type: string) { if (path.startsWith('cloud://')) return path; if (!isCloudEnabled()) throw new Error('照片和视频需要连接云环境后保存'); return (await wx.cloud.uploadFile({ cloudPath: recordCloudPath(path, type), filePath: path })).fileID },
   async save() {
     if (this.data.readOnly || this.data.busy || this.data.loading || this.data.loadError) return
     this.setData({ busy: true })
     try {
       const media: CommunityMedia[] = []
+      let prefix = ''
+      const upload = async (path: string, type: string) => {
+        if (path.startsWith('cloud://')) return path
+        if (!isCloudEnabled()) throw new Error('照片和视频需要连接云环境后保存')
+        if (!prefix) prefix = await mediaPrefix()
+        return (await wx.cloud.uploadFile({ cloudPath: recordCloudPath(path, type, prefix), filePath: path })).fileID
+      }
       for (const item of this.data.media) {
-        const fileId = item.fileId || await this.upload(item.localPath, item.type)
-        const posterFileId = item.type === 'video' && item.posterPath ? (item.posterFileId || await this.upload(item.posterPath, 'poster')) : ''
+        const fileId = item.fileId || await upload(item.localPath, item.type)
+        const posterFileId = item.type === 'video' && item.posterPath ? (item.posterFileId || await upload(item.posterPath, 'poster')) : ''
         media.push({ type: item.type, fileId, posterFileId, width: item.width, height: item.height, duration: item.duration })
       }
       await lovePointsService.saveDailyRecord({
@@ -100,7 +104,7 @@ Page({
         note: this.data.note,
         mood: this.data.type === 'mood' ? this.data.mood : '',
         periodFlow: this.data.type === 'period' ? this.data.periodFlow : '',
-        visibility: this.data.shared ? 'couple' : 'self',
+        visibility: 'self',
         media,
       })
       showSuccess('记录已保存')
@@ -109,7 +113,7 @@ Page({
     finally { this.setData({ busy: false }) }
   },
   async remove() {
-    if (this.data.readOnly || !this.data.id || this.data.busy) return
+    if (this.data.readOnly || !this.data.id || this.data.busy || this.data.loading || this.data.loadError) return
     const result = await wx.showModal({ title: '删除这条记录？', content: '删除后无法恢复。', confirmText: '删除', confirmColor: '#db3f50' })
     if (!result.confirm) return
     this.setData({ busy: true })

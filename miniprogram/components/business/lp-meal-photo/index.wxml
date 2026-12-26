@@ -1,0 +1,8 @@
+<view class="meal-photo" aria-role="img" aria-label="{{label}}" bindtap="preview">
+  <lp-icon wx:if="{{status !== 'loaded'}}" name="line-image" size="28rpx" color="#c8bbb0" />
+  <block wx:if="{{src && status !== 'failed'}}">
+    <image wx:for="{{[src]}}" wx:key="*this" class="photo {{status === 'loaded' ? 'is-loaded' : ''}}"
+      src="{{item}}" data-src="{{item}}" mode="aspectFill" lazy-load="{{true}}"
+      bindload="imageLoaded" binderror="imageFailed" aria-hidden="true" />
+  </block>
+</view>

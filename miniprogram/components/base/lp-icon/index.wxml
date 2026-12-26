@@ -6,7 +6,7 @@
   aria-label="{{ariaLabel}}"
 >
   <image
-    class="lp-icon__glyph"
+    class="lp-icon__glyph {{fullSize ? 'lp-icon__glyph--full' : ''}}"
     src="{{iconUrl}}"
     mode="aspectFit"
     binderror="handleImageError"

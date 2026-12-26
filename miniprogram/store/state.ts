@@ -1,6 +1,8 @@
+import * as policy from '../config/personal-use.js'
 import type { ChatMessage, CommunityPost, DailyRecord, DocumentGroup, HeatTask, LovePointsState, Reward, RewardRedemption, SharedDocument, TaskItem, TaskPlanType } from '../types/index'
 
 const STORAGE_KEY = 'love-points-miniprogram-v1'
+const PERSONAL_STORAGE_KEY = 'love-points-personal-v1'
 
 const initialRewards: Reward[] = [
   {
@@ -313,7 +315,7 @@ export const createInitialState = (): LovePointsState => ({
   documentBody: '今天一起完成了晚餐任务，番茄牛腩比想象中更成功。下次想试试做甜点。',
   selectedDocumentId: 'document-diary',
   documentGroups: initialDocumentGroups,
-  documents: initialDocuments,
+  documents: initialDocuments.map(document => ({ ...document })),
   unbindRequested: false,
   unbindCanReview: true,
   rewards: initialRewards,
@@ -330,7 +332,7 @@ export const createInitialState = (): LovePointsState => ({
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
-export const readState = (): LovePointsState => {
+const readLegacyState = (): LovePointsState => {
   const saved = wx.getStorageSync<LovePointsState>(STORAGE_KEY)
   if (!saved) return createInitialState()
   const migrated = { ...createInitialState(), ...saved }
@@ -381,8 +383,71 @@ export const readState = (): LovePointsState => {
   return migrated
 }
 
+// Replace built-in sample copy while keeping titles and notes edited by the user.
+const personalTaskSample = (task: TaskItem): TaskItem => {
+  if (task.templateId !== 'task-dinner') return task
+  return {
+    ...task,
+    title: task.title === '一起完成晚餐' ? '做一顿晚饭' : task.title,
+    description: task.description === '准备两个人都喜欢的菜，完成后一起记录。' ? '准备晚饭，记下想留存的做法。' : task.description,
+    latestNote: task.latestNote === '今晚一起做了番茄牛腩，还拍了照片留念。' ? '' : task.latestNote,
+  }
+}
+
+const personalDocumentSamples: Record<string, Pick<SharedDocument, 'title' | 'body'>> = {
+  'document-diary': { title: '晚餐记录', body: '今天做了番茄牛腩。下次想试试做甜点。' },
+  'document-travel': { title: '下一次周末旅行', body: '想找一座可以慢慢散步的小城，记下想去的地方。' },
+  'document-wishes': { title: '今年想完成的事', body: '看一次日出，学会一道新菜，拍一组照片。' },
+}
+
+const personalDocumentSample = (document: SharedDocument): SharedDocument => {
+  const sample = initialDocuments.find(item => item.id === document.id && item.title === document.title && item.body === document.body)
+  return sample ? { ...document, ...personalDocumentSamples[sample.id] } : document
+}
+
+// Older local versions mixed both spaces in one value. Import identifiable personal data
+// into a separate key so an ambiguous shared document never becomes a personal document.
+const personalState = (legacy?: LovePointsState): LovePointsState => {
+  const base = createInitialState()
+  const onlyPersonal = legacy && !legacy.bound && legacy.activeSpaceType !== 'couple'
+  const tasks = (legacy?.tasks || []).filter(task => (task.spaceType === 'personal' || (!task.spaceType && onlyPersonal))
+    && task.pointsType === 'personal' && task.assigneeIsSelf && !task.bothRequired).map(personalTaskSample)
+  const rewards = (legacy?.rewards || []).filter(reward => (reward.spaceType === 'personal' || (!reward.spaceType && onlyPersonal))
+    && reward.pointsType === 'personal')
+  const redemptions = (legacy?.redemptions || []).filter(item => item.requesterIsSelf && rewards.some(reward => reward.id === item.rewardId))
+  const documents = onlyPersonal ? legacy.documents.map(personalDocumentSample) : []
+  const currentDocument = documents.find(item => item.id === legacy?.selectedDocumentId)
+  const profile = legacy?.profile || base.profile
+  return {
+    ...base, profile: { ...profile, identityCode: '', privacy: { searchableByCode: false, privateMode: true,
+      showPartner: false, showHeat: false, showRelationshipDays: false, showDocumentCount: false } },
+    profileComplete: profile.completed, partnerProfile: { nickname: '', avatarUrl: '' },
+    preferences: { ...base.preferences, ...legacy?.preferences, onboardingCompleted: true, usageMode: 'record' },
+    inviteCode: '', taskStatus: 'todo', taskCanReview: false, taskNote: '', selectedTaskId: tasks[0]?.id || '', tasks,
+    personalPoints: legacy?.personalPoints || 0, ledger: (legacy?.ledger || []).filter(item => item.type === 'personal'),
+    rewards, redemptions, selectedRewardId: rewards[0]?.id || '',
+    documentGroups: onlyPersonal ? legacy.documentGroups : [], documents,
+    selectedDocumentId: currentDocument?.id || '', documentTitle: currentDocument?.title || '', documentBody: currentDocument?.body || '',
+    dailyRecords: (legacy?.dailyRecords || []).filter(item => item.ownerIsSelf).map(item => ({ ...item, visibility: 'self', spaceType: 'personal' })),
+    heat: { totalHeat: 0, todayHeat: 0, completedCount: 0, tasks: [], ledger: [] }, unbindCanReview: false,
+  }
+}
+
+export const readState = (): LovePointsState => {
+  if (!policy.personalOnly) return readLegacyState()
+  const saved = wx.getStorageSync<LovePointsState>(PERSONAL_STORAGE_KEY)
+  if (saved) return {
+    ...saved,
+    tasks: rollTaskCycles(saved.tasks).map(personalTaskSample),
+    documents: (saved.documents || []).map(personalDocumentSample),
+  }
+  const personal = personalState(wx.getStorageSync(STORAGE_KEY) ? readLegacyState() : undefined)
+  wx.setStorageSync(PERSONAL_STORAGE_KEY, personal)
+  return clone(personal)
+}
+
 export const writeState = (state: LovePointsState): LovePointsState => {
-  wx.setStorageSync(STORAGE_KEY, state)
+  wx.setStorageSync(policy.personalOnly ? PERSONAL_STORAGE_KEY : STORAGE_KEY, state)
   return clone(state)
 }
 
@@ -393,7 +458,5 @@ export const updateState = (updater: (draft: LovePointsState) => void): LovePoin
 }
 
 export const resetState = (): LovePointsState => {
-  const next = createInitialState()
-  wx.setStorageSync(STORAGE_KEY, next)
-  return clone(next)
+  return writeState(policy.personalOnly ? personalState() : createInitialState())
 }
